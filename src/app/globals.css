@@ -1,26 +1,146 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Redesigned SunoDocs Design Tokens */
+  --background: #f5f7fb;
+  --surface: #ffffff;
+  --surface-muted: #eef2f7;
+  --foreground: #17243a;
+  --foreground-secondary: #64748b;
+  --border: #e5eaf2;
+  --border-strong: #d5dde9;
+
+  /* Primary Indigo */
+  --primary: #4656c8;
+  --primary-hover: #3a49b5;
+  --primary-soft: #eef0fb;
+  --primary-foreground: #ffffff;
+
+  /* Teal Accent */
+  --teal: #178f78;
+  --teal-soft: #e3f5f1;
+
+  /* Warm Orange Accent */
+  --accent-peach: #fff0e6;
+  --accent-orange: #e9864a;
+  --accent-orange-hover: #d97539;
+
+  /* Semantic Tokens */
+  --success: #e3f5f1;
+  --success-foreground: #178f78;
+  --error: #feeceb;
+  --error-foreground: #b4322e;
+  --warning: #fff4e5;
+  --warning-foreground: #b2611b;
+
+  /* Radii & Shadows */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --shadow-subtle: 0 1px 3px rgba(23, 36, 58, 0.04), 0 4px 14px rgba(23, 36, 58, 0.03);
+  --shadow-card: 0 2px 6px rgba(23, 36, 58, 0.04), 0 10px 28px rgba(70, 86, 200, 0.05);
+  --shadow-focus: 0 0 0 3px rgba(70, 86, 200, 0.18);
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-muted: var(--foreground-secondary);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-foreground: var(--primary-foreground);
+
+  --color-teal: var(--teal);
+  --color-teal-soft: var(--teal-soft);
+
+  --color-peach: var(--accent-peach);
+  --color-orange: var(--accent-orange);
+  --color-orange-hover: var(--accent-orange-hover);
+
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-error: var(--error);
+  --color-error-foreground: var(--error-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+
+  --font-sans: var(--font-inter), var(--font-bengali), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-instrument-serif), Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --shadow-subtle: var(--shadow-subtle);
+  --shadow-card: var(--shadow-card);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
+  background-color: var(--background);
+  color: var(--foreground);
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cfd7e3;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b1bdd0;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+@keyframes sunoWave {
+  0%, 100% { transform: scaleY(0.45); opacity: 0.72; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+.suno-wave-bar {
+  transform-origin: center;
+  animation: sunoWave 1.4s ease-in-out infinite;
+}
+
+.suno-wave-paused {
+  animation-play-state: paused;
+}
+
+/* Crisp 3D flip card utility for Flashcards */
+.perspective-1000 {
+  perspective: 1000px;
+}
+.transform-style-preserve-3d {
+  transform-style: preserve-3d;
+}
+.backface-hidden {
+  backface-visibility: hidden;
+}
+.rotate-y-180 {
+  transform: rotateY(180deg);
 }

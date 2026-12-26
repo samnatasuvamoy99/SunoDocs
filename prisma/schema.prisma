@@ -1,0 +1,848 @@
+// SunoDocs — Prisma Schema (Neon PostgreSQL + pgvector)
+// Run pgvector extension + HNSW/GIN indexes via SQL migration (see prisma/sql/pgvector_setup.sql).
+// Specialized vector similarity queries live in src/repositories/chunk.repository.ts.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_URL")
+  extensions = [vector]
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum SupportedLanguage {
+  EN_IN
+  BN_IN
+  HI_IN
+}
+
+enum StorageProvider {
+  CLOUDINARY
+}
+
+enum DocumentStatus {
+  UPLOADED
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+enum SummaryType {
+  SHORT
+  DETAILED
+  BEGINNER
+  IMPORTANT_POINTS
+  EXAM_NOTES
+}
+
+enum AudioSourceType {
+  CHAT_MESSAGE
+  SUMMARY
+  CUSTOM_TEXT
+}
+
+enum AudioStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+enum QuizDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum QuizQuestionType {
+  MCQ
+  TRUE_FALSE
+  CONCEPTUAL
+}
+
+enum FlashcardStatus {
+  NEW
+  LEARNING
+  REVISION
+  KNOWN
+}
+
+enum NotificationType {
+  DOCUMENT_READY
+  DOCUMENT_FAILED
+  AUDIO_READY
+  QUIZ_COMPLETED
+  STREAK_MILESTONE
+  SYSTEM
+}
+
+enum ExamMode {
+  WRITTEN
+  AUDIO_VIVA
+  MIXED
+}
+
+enum ExamQuestionType {
+  MCQ
+  TRUE_FALSE
+  SHORT_ANSWER
+  LONG_ANSWER
+  CONCEPTUAL
+  NUMERICAL
+  APPLICATION
+  SCENARIO
+}
+
+enum ExamAnswerMethod {
+  MCQ
+  WRITTEN
+  AUDIO
+}
+
+enum ExamAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  EVALUATED
+}
+
+enum QuestionVisitStatus {
+  NOT_VISITED
+  NOT_ANSWERED
+  ANSWERED
+  MARKED_FOR_REVIEW
+  ANSWERED_AND_MARKED
+}
+
+enum CorrectnessGrade {
+  EXCELLENT
+  GOOD
+  PARTIAL
+  INCORRECT
+  UNANSWERED
+}
+
+enum ResearchMode {
+  QUICK
+  DEEP
+  COMPARE
+  BEGINNER
+  WITH_DOCUMENTS
+}
+
+// ---------------------------------------------------------------------------
+// Auth & User (Better Auth compatible)
+// ---------------------------------------------------------------------------
+
+model User {
+  id                String            @id @default(cuid())
+  name              String
+  email             String            @unique
+  emailVerified     Boolean           @default(false)
+  image             String?
+  preferredLanguage SupportedLanguage @default(EN_IN)
+  storageUsedBytes  BigInt            @default(0)
+  storageQuotaBytes BigInt            @default(209715200) // 200 MB default
+  learningStreak    Int               @default(0)
+  lastActiveDate    DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  // Better Auth relations
+  sessions Session[]
+  accounts Account[]
+
+  // Domain relations
+  documents       Document[]
+  conversations   Conversation[]
+  summaries       Summary[]
+  bookmarks       Bookmark[]
+  audioAssets     AudioAsset[]
+  quizzes         Quiz[]
+  quizAttempts    QuizAttempt[]
+  flashcards      Flashcard[]
+  readingProgress ReadingProgress[]
+  notifications   Notification[]
+  exams           Exam[]
+  examAttempts    ExamAttempt[]
+  researchSessions ResearchSession[]
+  savedResearch   SavedResearch[]
+  researchBookmarks ResearchBookmark[]
+
+  @@index([email])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  userId                String
+  accountId             String
+  providerId            String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+// ---------------------------------------------------------------------------
+// Documents, Pages & Chunks (pgvector)
+// ---------------------------------------------------------------------------
+
+model Document {
+  id                  String            @id @default(cuid())
+  userId              String
+  title               String
+  originalFilename       String
+  storageProvider        StorageProvider   @default(CLOUDINARY)
+  cloudinaryPublicId     String            @unique // e.g. sunodocs/users/{userId}/documents/{documentId}/original.pdf
+  cloudinaryResourceType String            @default("raw") // raw | image | video
+  cloudinaryFormat       String            @default("pdf")
+  thumbnailPublicId      String?           // e.g. sunodocs/users/{userId}/thumbnails/{documentId}/thumbnail
+  thumbnailResourceType  String?           // image
+  thumbnailFormat        String?
+  mimeType               String            @default("application/pdf")
+  fileSizeBytes       Int
+  fileHash            String?           // SHA-256 for duplicate detection per user
+  pageCount           Int               @default(0)
+  detectedLanguage    SupportedLanguage @default(EN_IN)
+  status              DocumentStatus    @default(UPLOADED)
+  processingError     String?
+  sarvamJobId         String?           // Persisted Sarvam Document AI job ID
+  sarvamBatchMeta     Json?             // Multi-batch job state for PDFs > 20 pages
+  processingStartedAt DateTime?
+  processedAt         DateTime?
+  lastOpenedAt        DateTime?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pages           DocumentPage[]
+  chunks          DocumentChunk[]
+  conversations   Conversation[]
+  summaries       Summary[]
+  bookmarks       Bookmark[]
+  audioAssets     AudioAsset[]
+  quizzes         Quiz[]
+  flashcards      Flashcard[]
+  readingProgress ReadingProgress[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, status])
+  @@index([userId, fileHash])
+  @@index([sarvamJobId])
+}
+
+model DocumentPage {
+  id          String   @id @default(cuid())
+  documentId  String
+  pageNumber  Int
+  content     String   @db.Text
+  markdown    String?  @db.Text
+  tokenCount  Int      @default(0)
+  hasImages   Boolean  @default(false)
+  ocrMetadata Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  document Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunks   DocumentChunk[]
+
+  @@unique([documentId, pageNumber])
+  @@index([documentId])
+}
+
+model DocumentChunk {
+  id             String                      @id @default(cuid())
+  documentId     String
+  pageId         String?
+  pageNumber     Int
+  chunkIndex     Int
+  content        String                      @db.Text
+  tokenCount     Int                         @default(0)
+  embeddingModel String?
+  embedding      Unsupported("vector(768)")? // Matches Sarvam embeddinggemma-2 (768 dims)
+  metadata       Json?
+  createdAt      DateTime                    @default(now())
+
+  document Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  page     DocumentPage? @relation(fields: [pageId], references: [id], onDelete: SetNull)
+
+  @@unique([documentId, chunkIndex])
+  @@index([documentId, pageNumber])
+}
+
+// ---------------------------------------------------------------------------
+// Conversations & Messages
+// ---------------------------------------------------------------------------
+
+model Conversation {
+  id         String            @id @default(cuid())
+  userId     String
+  documentId String
+  title      String            @default("New Study Chat")
+  language   SupportedLanguage @default(EN_IN)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@index([documentId])
+}
+
+model Message {
+  id             String            @id @default(cuid())
+  conversationId String
+  role           MessageRole
+  content        String            @db.Text
+  language       SupportedLanguage @default(EN_IN)
+  sources        Json?             // Validated citations: [{ documentId, pageNumber, chunkId, excerpt }]
+  isSaved        Boolean           @default(false)
+  modelUsed      String?
+  tokenUsage     Json?
+  createdAt      DateTime          @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  audioAssets  AudioAsset[]
+
+  @@index([conversationId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Summaries & Bookmarks
+// ---------------------------------------------------------------------------
+
+model Summary {
+  id                  String            @id @default(cuid())
+  userId              String
+  documentId          String
+  title               String
+  summaryType         SummaryType
+  language            SupportedLanguage @default(EN_IN)
+  pageStart           Int?
+  pageEnd             Int?
+  content             String            @db.Text
+  mainConcepts        Json              @default("[]")
+  keyTakeaways        Json              @default("[]")
+  importantDefs       Json              @default("[]")
+  sourcePages         Int[]             @default([])
+  cacheKey            String            @unique
+  modelUsed           String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document    Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  audioAssets AudioAsset[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([documentId, summaryType, language])
+}
+
+model Bookmark {
+  id         String   @id @default(cuid())
+  userId     String
+  documentId String
+  pageNumber Int
+  label      String?
+  excerpt    String?  @db.Text
+  note       String?  @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, documentId, pageNumber])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// Audio Assets (Sarvam Bulbul TTS)
+// ---------------------------------------------------------------------------
+
+model AudioAsset {
+  id              String            @id @default(cuid())
+  userId          String
+  documentId      String?
+  messageId       String?
+  summaryId       String?
+  title           String
+  sourceType      AudioSourceType
+  sourceText      String?           @db.Text // Optional pasted text (<= 2500 chars) for one-click cross-language regeneration
+  sourceTextHash  String            // SHA-256 of normalized source text for caching
+  language        SupportedLanguage @default(EN_IN)
+  voiceSpeaker    String
+  modelVersion    String
+  cacheKey               String            @unique // hash(text + lang + voice + model)
+  storageProvider        StorageProvider   @default(CLOUDINARY)
+  cloudinaryPublicId     String?           // e.g. sunodocs/users/{userId}/audio/{audioId}/explanation
+  cloudinaryResourceType String?           // video (Cloudinary resource type for audio)
+  cloudinaryFormat       String?           // wav | mp3 | ogg
+  mimeType               String            @default("audio/wav")
+  durationSeconds Int               @default(0)
+  fileSizeBytes   Int               @default(0)
+  status          AudioStatus       @default(PENDING)
+  errorMessage    String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  message  Message?  @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  summary  Summary?  @relation(fields: [summaryId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([documentId])
+  @@index([sourceTextHash])
+}
+
+// ---------------------------------------------------------------------------
+// Quizzes
+// ---------------------------------------------------------------------------
+
+model Quiz {
+  id            String            @id @default(cuid())
+  userId        String
+  documentId    String
+  title         String
+  difficulty    QuizDifficulty    @default(MEDIUM)
+  language      SupportedLanguage @default(EN_IN)
+  pageStart     Int?
+  pageEnd       Int?
+  questionCount Int
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document  Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([documentId])
+}
+
+model QuizQuestion {
+  id            String           @id @default(cuid())
+  quizId        String
+  orderIndex    Int
+  questionType  QuizQuestionType @default(MCQ)
+  prompt        String           @db.Text
+  options       Json             @default("[]") // string[] for MCQ/TRUE_FALSE
+  correctAnswer String           @db.Text
+  explanation   String           @db.Text
+  sourcePage    Int?
+  createdAt     DateTime         @default(now())
+
+  quiz    Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  answers QuizAnswer[]
+
+  @@unique([quizId, orderIndex])
+  @@index([quizId])
+}
+
+model QuizAttempt {
+  id             String    @id @default(cuid())
+  quizId         String
+  userId         String
+  score          Int       @default(0)
+  totalQuestions Int
+  percentage     Float     @default(0)
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  quiz    Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers QuizAnswer[]
+
+  @@index([userId, startedAt(sort: Desc)])
+  @@index([quizId])
+}
+
+model QuizAnswer {
+  id             String   @id @default(cuid())
+  attemptId      String
+  questionId     String
+  selectedAnswer String   @db.Text
+  isCorrect      Boolean
+  createdAt      DateTime @default(now())
+
+  attempt  QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+}
+
+// ---------------------------------------------------------------------------
+// Flashcards (Spaced Repetition Ready)
+// ---------------------------------------------------------------------------
+
+model Flashcard {
+  id             String            @id @default(cuid())
+  userId         String
+  documentId     String
+  question       String            @db.Text
+  answer         String            @db.Text
+  topic          String            @default("General")
+  sourcePage     Int?
+  difficulty     QuizDifficulty    @default(MEDIUM)
+  language       SupportedLanguage @default(EN_IN)
+  status         FlashcardStatus   @default(NEW)
+  // Spaced repetition fields (SM-2 compatible)
+  easeFactor     Float             @default(2.5)
+  intervalDays   Int               @default(0)
+  repetitions    Int               @default(0)
+  nextReviewAt   DateTime?
+  lastReviewedAt DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document Document          @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  reviews  FlashcardReview[]
+
+  @@index([userId, status])
+  @@index([userId, nextReviewAt])
+  @@index([documentId])
+}
+
+model FlashcardReview {
+  id           String   @id @default(cuid())
+  flashcardId  String
+  quality      Int      // 0..5 rating (e.g., 1=Again, 3=Revision, 5=Known)
+  wasKnown     Boolean
+  reviewedAt   DateTime @default(now())
+
+  flashcard Flashcard @relation(fields: [flashcardId], references: [id], onDelete: Cascade)
+
+  @@index([flashcardId, reviewedAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// Reading Progress & Notifications
+// ---------------------------------------------------------------------------
+
+model ReadingProgress {
+  id                 String    @id @default(cuid())
+  userId             String
+  documentId         String
+  currentPage        Int       @default(1)
+  highestPageReached Int       @default(1)
+  pagesRead          Int[]     @default([])
+  readingSeconds     Int       @default(0)
+  completedChapters  Int       @default(0)
+  progressPercent    Float     @default(0)
+  lastReadAt         DateTime  @default(now())
+  completedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, documentId])
+  @@index([userId, lastReadAt(sort: Desc)])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  href      String?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// AI Mock Exam & Viva Studio
+// ---------------------------------------------------------------------------
+
+model Exam {
+  id                String            @id @default(cuid())
+  userId            String
+  title             String
+  subject           String            @default("General")
+  chapterTopic      String?
+  mode              ExamMode          @default(WRITTEN)
+  difficulty        QuizDifficulty    @default(MEDIUM)
+  language          SupportedLanguage @default(EN_IN)
+  durationMinutes   Int               @default(30)
+  totalMarks        Float             @default(20)
+  negativeMarking   Float             @default(0)
+  questionCount     Int
+  preserveTechTerms Boolean           @default(true)
+  includeExternal   Boolean           @default(false)
+  documentIds       String[]          @default([])
+  weakAreasSource   Json?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questions ExamQuestion[]
+  attempts  ExamAttempt[]
+  sources   ExamSource[]
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model ExamQuestion {
+  id               String           @id @default(cuid())
+  examId           String
+  orderIndex       Int
+  questionType     ExamQuestionType @default(MCQ)
+  answerMethod     ExamAnswerMethod @default(MCQ)
+  prompt           String           @db.Text
+  topic            String           @default("General")
+  difficulty       QuizDifficulty   @default(MEDIUM)
+  marks            Float            @default(1)
+  options          Json             @default("[]")
+  correctAnswer    String           @db.Text
+  expectedAnswer   String           @db.Text
+  markingRubric    Json             @default("[]")
+  sourceDocumentId String?
+  sourcePage       Int?
+  sourceChunkId    String?
+  createdAt        DateTime         @default(now())
+
+  exam        Exam             @relation(fields: [examId], references: [id], onDelete: Cascade)
+  answers     ExamAnswer[]
+  evaluations ExamEvaluation[]
+
+  @@unique([examId, orderIndex])
+  @@index([examId])
+}
+
+model ExamSource {
+  id         String @id @default(cuid())
+  examId     String
+  documentId String
+  pageNumber Int
+  chunkId    String?
+
+  exam Exam @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@unique([examId, documentId, pageNumber])
+  @@index([examId])
+}
+
+model ExamAttempt {
+  id               String            @id @default(cuid())
+  examId           String
+  userId           String
+  status           ExamAttemptStatus @default(IN_PROGRESS)
+  startedAt        DateTime          @default(now())
+  expiresAt        DateTime
+  submittedAt      DateTime?
+  evaluatedAt      DateTime?
+  timeTakenSeconds Int               @default(0)
+  marksObtained    Float             @default(0)
+  totalMarks       Float             @default(0)
+  percentage       Float             @default(0)
+  correctCount     Int               @default(0)
+  incorrectCount   Int               @default(0)
+  unansweredCount  Int               @default(0)
+  improvementNotes Json?
+  idempotencyKey   String?           @unique
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  exam        Exam             @relation(fields: [examId], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers     ExamAnswer[]
+  evaluations ExamEvaluation[]
+
+  @@index([userId, startedAt(sort: Desc)])
+  @@index([examId])
+}
+
+model ExamAnswer {
+  id              String              @id @default(cuid())
+  attemptId       String
+  questionId      String
+  selectedOption  String?             @db.Text
+  writtenAnswer   String?             @db.Text
+  audioTranscript String?             @db.Text
+  audioProvider   String?
+  ttsProvider     String?
+  visitStatus     QuestionVisitStatus @default(NOT_VISITED)
+  isConfirmed     Boolean             @default(false)
+  savedAt         DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  attempt  ExamAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question ExamQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+}
+
+model ExamEvaluation {
+  id              String           @id @default(cuid())
+  attemptId       String
+  questionId      String
+  marksAwarded    Float            @default(0)
+  maximumMarks    Float            @default(1)
+  correctness     CorrectnessGrade @default(UNANSWERED)
+  feedback        String           @db.Text
+  missingConcepts Json             @default("[]")
+  suggestedAnswer String           @db.Text
+  rubricBreakdown Json?
+  evaluatedBy     String           @default("server")
+  evaluatedAt     DateTime         @default(now())
+
+  attempt  ExamAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question ExamQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+}
+
+// ---------------------------------------------------------------------------
+// AI Web Research Assistant
+// ---------------------------------------------------------------------------
+
+model ResearchSession {
+  id             String            @id @default(cuid())
+  userId         String
+  title          String
+  query          String            @db.Text
+  mode           ResearchMode      @default(QUICK)
+  language       SupportedLanguage @default(EN_IN)
+  documentIds    String[]          @default([])
+  searchProvider String?
+  llmProvider    String?
+  summaryJson    Json?
+  isSaved        Boolean           @default(false)
+  notes          String?           @db.Text
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages ResearchMessage[]
+  sources  ResearchSource[]
+  saved    SavedResearch?
+
+  @@index([userId, updatedAt(sort: Desc)])
+}
+
+model ResearchMessage {
+  id        String      @id @default(cuid())
+  sessionId String
+  role      MessageRole
+  content   String      @db.Text
+  sources   Json?
+  createdAt DateTime    @default(now())
+
+  session ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+}
+
+model ResearchSource {
+  id              String   @id @default(cuid())
+  sessionId       String
+  sourceKind      String   @default("WEB") // WEB | DOCUMENT
+  title           String
+  url             String?
+  websiteName     String?
+  snippet         String   @db.Text
+  publishedAt     String?
+  qualityType     String   @default("Educational resource")
+  documentId      String?
+  pageNumber      Int?
+  wasFullPageRead Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  session   ResearchSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  bookmarks ResearchBookmark[]
+
+  @@index([sessionId])
+}
+
+model SavedResearch {
+  id          String   @id @default(cuid())
+  userId      String
+  sessionId   String   @unique
+  customTitle String?
+  notes       String?  @db.Text
+  tags        String[] @default([])
+  savedAt     DateTime @default(now())
+
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, savedAt(sort: Desc)])
+}
+
+model ResearchBookmark {
+  id        String   @id @default(cuid())
+  userId    String
+  sourceId  String
+  note      String?  @db.Text
+  createdAt DateTime @default(now())
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source ResearchSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sourceId])
+  @@index([userId, createdAt(sort: Desc)])
+}
