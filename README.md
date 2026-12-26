@@ -38,7 +38,7 @@
 
 ## 3. Architecture Diagram
 
-![SunoDocs Architecture Diagram](./docs/sunodocs-architecture.svg)
+![SunoDocs Architecture Diagram](./sunodocs-architecture.png)
 
 ### How the RAG & Server Pipeline Works
 1. **PDF Upload & Storage:** Validated (`%PDF-` signature, `20 MB` cap with compression links for oversized files) and uploaded privately to **Cloudinary** (`authenticated` `raw` asset).
@@ -47,8 +47,6 @@
 4. **Hybrid Retrieval:** Queries combine `pgvector` cosine similarity (`>= 0.65`) and PostgreSQL full-text search using **Reciprocal Rank Fusion (`RRF k=60`)**, strictly isolated per `userId`.
 5. **Grounded Synthesis & Verification:** **Sarvam `sarvam-105b`** returns structured JSON (`reasoning_effort: "none"`); the server resolves `citedChunkIds` strictly against retrieved chunks before persisting and returning clickable page badges.
 6. **Fast Audio & Research Failover:** **Bulbul v4-flash** returns compact MP3 (`22.05 kHz`) for instant inline playback with deferred `after()` Cloudinary persistence in Voice Q&A. **Web Research** uses **Tavily** + **Sarvam 105B** with automatic failover to a **5-model Gemini Flash-Lite chain** (`429`/`503`/`500`/`502`/`504`/`404`).
-
-> See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for sequence diagrams, API matrix, and Cloudinary setup ([docs/storage-cloudinary.md](./docs/storage-cloudinary.md)).
 
 ---
 
@@ -118,10 +116,6 @@
 
 ```text
 SunoDocs/
-├── docs/
-│   ├── ARCHITECTURE.md               # System diagrams, RAG flow & Sarvam matrix
-│   ├── storage-cloudinary.md         # Private Cloudinary storage setup guide
-│   └── sunodocs-architecture.svg     # Monochrome architecture diagram
 ├── prisma/
 │   ├── schema.prisma                 # 31+ models (Users, Docs, Chunks, Exams, Research…)
 │   ├── migrations/                   # SQL migrations (0001–0004)
@@ -173,7 +167,8 @@ SunoDocs/
 │   └── unit/core.test.mjs            # 13 unit tests (citations, SM-2, scoring, guards…)
 ├── .env.example                      # Environment variable template
 ├── next.config.ts                    # Compression, image formats, LAN dev origins
-└── package.json                      # Scripts (-H 0.0.0.0 dev/start, prisma generate)
+├── package.json                      # Scripts (-H 0.0.0.0 dev/start, prisma generate)
+└── sunodocs-architecture.png         # Monochrome architecture diagram
 ```
 
 ---
