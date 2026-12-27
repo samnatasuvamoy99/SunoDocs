@@ -4,7 +4,7 @@ import { apiSuccess, handleApiError } from "@/lib/errors/api-response";
 import { enforceRateLimit } from "@/lib/rate-limit/limiter";
 import { chatService } from "@/services/chat.service";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const bodySchema = z.object({
   documentId: z.string().min(1),
@@ -15,8 +15,10 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const started = performance.now();
   try {
     const user = await requireApiSession(request);
+    const authenticated = performance.now();
     enforceRateLimit("chat", user.id);
 
     const raw = await request.json();
@@ -31,7 +33,9 @@ export async function POST(request: Request) {
       language: parsed.language,
     });
 
-    return apiSuccess(result);
+    const response = apiSuccess(result);
+    response.headers.set("Server-Timing", `auth;dur=${(authenticated - started).toFixed(1)},chat;dur=${(performance.now() - authenticated).toFixed(1)},total;dur=${(performance.now() - started).toFixed(1)}`);
+    return response;
   } catch (error) {
     return handleApiError(error);
   }

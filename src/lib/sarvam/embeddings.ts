@@ -16,7 +16,8 @@ interface RawEmbeddingsResponse {
  * Calls Sarvam Embeddings V2 (`POST /v2/embeddings`) with `embeddinggemma-2` (768 dims).
  */
 export async function createSarvamEmbeddings(
-  inputs: string[]
+  inputs: string[],
+  options: { timeoutMs?: number } = {}
 ): Promise<SarvamEmbeddingResponse> {
   const config = getSarvamConfig();
   const model = config.models.embedding;
@@ -26,7 +27,7 @@ export async function createSarvamEmbeddings(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      timeoutMs: config.timeoutsMs.embeddings,
+      timeoutMs: options.timeoutMs ?? config.timeoutsMs.embeddings,
       body: JSON.stringify({
         model,
         input: inputs,
@@ -65,13 +66,13 @@ export async function createSarvamEmbeddings(
   };
 }
 
-export function createSarvamEmbeddingProvider(): EmbeddingProvider {
+export function createSarvamEmbeddingProvider(options: { timeoutMs?: number } = {}): EmbeddingProvider {
   const config = getSarvamConfig();
   return {
     modelName: config.models.embedding,
     dimensions: config.models.embeddingDimensions,
     async embedTexts(texts: string[]) {
-      const res = await createSarvamEmbeddings(texts);
+      const res = await createSarvamEmbeddings(texts, options);
       return res.embeddings;
     },
   };

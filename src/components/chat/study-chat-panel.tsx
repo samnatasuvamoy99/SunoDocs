@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dropdown } from "@/components/ui/dropdown";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { AudioPlayer } from "@/components/audio/audio-player";
+import { VisualEvidencePreview } from "@/components/chat/visual-evidence-preview";
 import { useAppLanguage } from "@/components/providers";
 import { cn } from "@/lib/utils/cn";
 import type { SourceCitation } from "@/types";
@@ -94,6 +95,19 @@ export function StudyChatPanel({
   });
 
   const conversations = convListRes?.data ?? [];
+  const { data: visualProgress } = useQuery<{ data: { total: number; completed: number; failed: number; available: boolean; legacyElements?: number } }>({
+    queryKey: ["visual-progress", documentId],
+    enabled: Boolean(documentId) && !disabled,
+    queryFn: async () => {
+      const response = await fetch(`/api/documents/${encodeURIComponent(documentId)}/visuals`);
+      if (!response.ok) throw new Error("Could not load visual processing status.");
+      return response.json();
+    },
+    refetchInterval: (query) => {
+      const progress = query.state.data?.data;
+      return progress?.available && progress.completed + progress.failed < progress.total ? 7000 : false;
+    },
+  });
 
   const loadConversation = async (conversationId: string) => {
     try {
@@ -298,6 +312,27 @@ export function StudyChatPanel({
               {lastMode.toUpperCase()}
             </Badge>
           )}
+          {visualProgress?.data.available && visualProgress.data.total > 0 && visualProgress.data.completed + visualProgress.data.failed < visualProgress.data.total && (
+            <Badge variant="violet" className="text-[10px] px-2 py-0">Visuals {visualProgress.data.completed}/{visualProgress.data.total}</Badge>
+          )}
+          {visualProgress?.data.failed ? (
+            <button type="button" className="text-[10px] text-primary hover:underline" onClick={async () => {
+              const response = await fetch(`/api/documents/${encodeURIComponent(documentId)}/visuals`, {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ retry: true }),
+              });
+              if (response.ok) queryClient.invalidateQueries({ queryKey: ["visual-progress", documentId] });
+              else toast.error("Could not retry visual processing.");
+            }}>Retry visuals</button>
+          ) : null}
+          {visualProgress?.data.available && Boolean(visualProgress.data.legacyElements) && (
+            <button type="button" className="text-[10px] text-primary hover:underline" onClick={async () => {
+              const response = await fetch(`/api/documents/${encodeURIComponent(documentId)}/visuals`, {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reprocess: true }),
+              });
+              if (response.ok) { toast.success(language === "bn-IN" ? "ছবি পুনরায় বিশ্লেষণ শুরু হয়েছে।" : language === "hi-IN" ? "चित्रों का दोबारा विश्लेषण शुरू हुआ।" : "Visual evidence refresh queued."); queryClient.invalidateQueries({ queryKey: ["visual-progress", documentId] }); }
+              else toast.error("Could not refresh visual evidence.");
+            }}>{language === "bn-IN" ? "ছবি আবার বিশ্লেষণ" : language === "hi-IN" ? "चित्र दोबारा जाँचें" : "Refresh visual evidence"}</button>
+          )}
         </div>
 
         <div className="flex items-center gap-1">
@@ -426,6 +461,24 @@ export function StudyChatPanel({
                 </div>
 
                 {!isUser && (
+                  <>
+                  {sources.filter((source) => source.visualElementId).map((source) => (
+                    <div key={source.visualElementId} className="w-full max-w-[95%] rounded-2xl border border-border bg-surface p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-foreground">
+                        <span>{source.visualType} · Page {source.pageNumber}</span>
+                        {onCitationClick ? <button type="button" onClick={() => onCitationClick(source)} className="text-primary hover:underline">Open in PDF</button>
+                          : <a href={`/dashboard/reader/${encodeURIComponent(source.documentId)}?page=${source.pageNumber}`} className="text-primary hover:underline">Open in PDF</a>}
+                      </div>
+                      <VisualEvidencePreview citation={source} />
+                      <p className="text-xs leading-relaxed text-muted">{source.excerpt}</p>
+                      {source.visualEvidence && (
+                        <div className="space-y-1 text-[11px] leading-relaxed text-muted">
+                          <p><strong>{language === "bn-IN" ? "দৃশ্যমান তথ্য" : language === "hi-IN" ? "दृश्य तथ्य" : "Visual observations"}:</strong> {[...source.visualEvidence.objects, ...source.visualEvidence.visibleLabels].slice(0, 6).join("; ")}</p>
+                          {source.visualEvidence.uncertainties.length > 0 && <p><strong>{language === "bn-IN" ? "অনিশ্চয়তা" : language === "hi-IN" ? "अनिश्चितता" : "Uncertainty"}:</strong> {source.visualEvidence.uncertainties.join("; ")}</p>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                   <div className="flex flex-wrap items-center gap-1.5 max-w-[95%]">
                     {sources.map((src) => (
                       <button
@@ -497,6 +550,7 @@ export function StudyChatPanel({
                       )}
                     </div>
                   </div>
+                  </>
                 )}
 
                 {!isUser && audioByMessage[`${msg.id}:${language}`] && (

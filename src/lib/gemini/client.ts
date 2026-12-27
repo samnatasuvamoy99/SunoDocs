@@ -78,6 +78,7 @@ export function shouldRotateGeminiModel(status: number): boolean {
 export async function callGeminiWithFallback<T>(params: {
   body: Record<string, unknown>;
   timeoutMs?: number;
+  totalTimeoutMs?: number;
   models?: string[];
 }): Promise<GeminiCallResult<T>> {
   const apiKey = getGeminiApiKey();
@@ -89,15 +90,18 @@ export async function callGeminiWithFallback<T>(params: {
     );
   }
 
-  const chain = params.models?.length ? params.models : getGeminiModelChain();
+  const chain = [...new Set(params.models?.length ? params.models : getGeminiModelChain())];
   const timeoutMs = params.timeoutMs ?? 30_000;
+  const deadline = params.totalTimeoutMs === undefined ? Infinity : Date.now() + params.totalTimeoutMs;
   const attempts: GeminiAttemptLog[] = [];
 
   for (let i = 0; i < chain.length; i++) {
     const model = chain[i];
     const started = Date.now();
+    const remainingMs = deadline - started;
+    if (remainingMs <= 0) break;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, remainingMs));
 
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -107,7 +111,6 @@ export async function callGeminiWithFallback<T>(params: {
         signal: controller.signal,
         body: JSON.stringify(params.body),
       });
-      clearTimeout(timer);
       const durationMs = Date.now() - started;
 
       if (res.ok) {
@@ -169,6 +172,8 @@ export async function callGeminiWithFallback<T>(params: {
         status: isTimeout ? "TIMEOUT" : "NETWORK_ERROR",
         next: chain[i + 1] ?? null,
       });
+    } finally {
+      clearTimeout(timer);
     }
   }
 

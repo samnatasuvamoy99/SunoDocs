@@ -33,6 +33,10 @@ export interface SourceCitation {
   pageNumber: number;
   chunkId: string;
   excerpt: string;
+  visualElementId?: string;
+  visualType?: "IMAGE" | "DIAGRAM" | "TABLE" | "GRAPH" | "EQUATION" | "FLOWCHART";
+  boundingBox?: { x: number; y: number; width: number; height: number };
+  visualEvidence?: import("@/lib/visual/evidence").VisualEvidence;
 }
 
 export interface ChatAnswerPayload {

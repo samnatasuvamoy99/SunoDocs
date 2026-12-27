@@ -12,7 +12,6 @@ import {
   getDocAiJobResults,
   getDocAiJobStatus,
   submitDocAiParseJob,
-  type NormalizedExtractedPage,
 } from "@/lib/sarvam/document-ai";
 import { getSarvamConfig } from "@/lib/sarvam/config";
 import { codeToPrismaLang, prismaLangToCode } from "@/lib/auth/session";
@@ -21,7 +20,8 @@ import { indexDocumentChunks } from "@/lib/rag/retrieval";
 import { AppError, Errors } from "@/lib/errors/app-error";
 import { sanitizeFilename } from "@/lib/utils/format";
 import { LIMITS } from "@/constants";
-import type { LanguageCode } from "@/types";
+import { singleFlight, mapConcurrent } from "@/lib/utils/async";
+import type { LanguageCode, DocumentStatus } from "@/types";
 
 export interface SarvamBatchEntry {
   index: number;
@@ -39,8 +39,13 @@ export interface SarvamBatchMeta {
 }
 
 const MAX_SUPPORTED_PAGES = 100; // 5 x 20-page Sarvam Document AI batches
+interface DocumentSyncStatus {
+  id: string; status: DocumentStatus; pageCount: number; extractedPagesCount: number;
+  processingError: string | null; processedAt: Date | null; batchesCompleted?: number; batchesTotal?: number;
+}
+const syncOnce = singleFlight<DocumentSyncStatus>();
 
-function parseBatchMeta(raw: unknown): SarvamBatchMeta | null {
+export function parseBatchMeta(raw: unknown): SarvamBatchMeta | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as { batches?: unknown; pagesPerBatch?: unknown; submittedAt?: unknown };
   if (!Array.isArray(obj.batches)) return null;
@@ -317,7 +322,11 @@ export const documentService = {
    * Controlled idempotent polling endpoint handler:
    * checks active Sarvam Document AI jobs and persists extracted pages when terminal.
    */
-  async pollAndSyncStatus(documentId: string, userId: string) {
+  async pollAndSyncStatus(documentId: string, userId: string): Promise<DocumentSyncStatus> {
+    return syncOnce(`${userId}:${documentId}`, () => this.syncStatus(documentId, userId));
+  },
+
+  async syncStatus(documentId: string, userId: string): Promise<DocumentSyncStatus> {
     const doc = await prisma.document.findFirst({
       where: { id: documentId, userId },
       include: { _count: { select: { pages: true } } },
@@ -354,7 +363,12 @@ export const documentService = {
     let failedCount = 0;
     let firstError: string | null = null;
 
-    for (const batch of meta.batches) {
+    const polledBatches = await mapConcurrent(meta.batches, 2, async batch => {
+      if (["completed", "partially_completed", "failed", "rejected"].includes(batch.status.toLowerCase())) return batch;
+      const polled = await getDocAiJobStatus(batch.jobId);
+      return { ...batch, status: polled.status, errorMessage: polled.errorMessage };
+    });
+    for (const batch of polledBatches) {
       const lower = batch.status.toLowerCase();
       if (
         lower === "completed" ||
@@ -372,7 +386,7 @@ export const documentService = {
         continue;
       }
 
-      const polled = await getDocAiJobStatus(batch.jobId);
+      const polled = batch;
       const next: SarvamBatchEntry = {
         ...batch,
         status: polled.status,
@@ -447,20 +461,14 @@ export const documentService = {
     }
 
     // Fetch results for all succeeded batches and save idempotently
-    const allPages: NormalizedExtractedPage[] = [];
-    for (const batch of updatedBatches) {
-      if (
-        batch.status === "completed" ||
-        batch.status === "partially_completed"
-      ) {
+    const succeeded = updatedBatches.filter(batch => ["completed", "partially_completed"].includes(batch.status.toLowerCase()));
+    const allPages = (await mapConcurrent(succeeded, 2, async batch => {
         const results = await getDocAiJobResults(batch.jobId);
-        const extracted = extractPagesFromDocAiResults(
+        return extractPagesFromDocAiResults(
           results,
           batch.pageStart - 1
         );
-        allPages.push(...extracted);
-      }
-    }
+    })).flat();
 
     const hasAnyText = allPages.some((p) => p.content.trim().length > 0);
     if (!hasAnyText) {

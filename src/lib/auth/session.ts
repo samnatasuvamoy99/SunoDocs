@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "./auth";
 import { prisma } from "@/lib/db/prisma";
@@ -42,9 +43,10 @@ export function codeToPrismaLang(code: LanguageCode): PrismaLanguageCode {
  * Verifies the active session against Neon PostgreSQL using incoming headers.
  * Returns null if unauthenticated.
  */
+// React cache only deduplicates within a server render, never across users/requests.
+const getRenderSession = cache(async () => auth.api.getSession({ headers: await headers() }));
 export async function getCurrentSession(requestHeaders?: Headers) {
-  const hdrs = requestHeaders ?? (await headers());
-  return auth.api.getSession({ headers: hdrs });
+  return requestHeaders ? auth.api.getSession({ headers: requestHeaders }) : getRenderSession();
 }
 
 /**

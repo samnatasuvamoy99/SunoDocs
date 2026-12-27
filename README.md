@@ -38,6 +38,9 @@
 
 ## 3. Architecture Diagram
 
+The multimodal visual-evidence pipeline and setup are documented in [Multimodal RAG](./docs/MULTIMODAL_RAG.md).
+Performance changes and measured timings are documented in [Performance](./docs/PERFORMANCE.md).
+
 ![SunoDocs Architecture Diagram](./sunodocs-architecture.png)
 
 ### How the RAG & Server Pipeline Works
@@ -56,6 +59,7 @@
 | --- | --- | --- |
 | **PDF Library** | `/dashboard/library` | Drag-and-drop PDF upload, `%PDF-` validation, `20 MB` cap with iLovePDF/Smallpdf/Adobe compression suggestions, search, status filter, rename, delete (cleans up Cloudinary). |
 | **3-Pane PDF Reader + AI Chat** | `/dashboard/reader/[documentId]` | Real PDF.js canvas viewer (zoom, fit-width, fullscreen, bookmarks, dwell-based progress), grounded AI chat, clickable page citations, and extracted text view. |
+| **Visual Evidence in Chat** | Inside Reader and Study Chat | Detects likely diagrams, tables, graphs and equations; Gemini describes selected PDF pages, while verified visual citations show authenticated PDF crops and page links. Requires `GEMINI_API_KEY` and the multimodal migration. |
 | **Chapter Summaries** | Inside Reader *(Summary tab)* | Generates cached summaries in 5 modes (*Short, Detailed, Beginner-friendly, Important Points, Exam Notes*) with concepts, takeaways, definitions, and one-click audio. |
 | **Dedicated AI Study Chat** | `/dashboard/chat` | Full-screen multilingual RAG chat across any indexed PDF with conversation history, save answers, copy, regenerate, and inline audio playback. |
 | **Audio Learning** | `/dashboard/audio` | Sarvam Bulbul v4-flash MP3 TTS (`en-IN`, `bn-IN`, `hi-IN`), waveform player, seek, `0.75×–2×` speed, download, one-click cross-language switching, and Cloudinary caching. |
@@ -103,12 +107,13 @@
 | --- | --- | --- |
 | Backend API | **Next.js Route Handlers** (`src/app/api/**`) | REST endpoints, `next/server` `after()` deferred jobs, service/repository layering |
 | Authentication | **Better Auth `1.7.32`** | Email/password signup/login, 7-day DB sessions, CSRF origin guards (with local LAN dev support) |
-| Database & Search | **Neon PostgreSQL** + **`pgvector`** + **Prisma `6.19.3`** | Relational storage (31+ models), `768`-dim HNSW vector search, GIN FTS, runtime `pgbouncer=true` |
+| Database & Search | **Neon PostgreSQL** + **`pgvector`** + **Prisma `6.19.3`** | Relational storage (31+ models), `768`-dim HNSW vector search, GIN FTS, modern pooled connections and bounded per-process pools |
 | Object Storage | **Cloudinary `2.12.1`** | Private `authenticated` storage for original PDFs (`raw`) and MP3/WAV audio (`video`) with Range streaming |
 | Primary AI Suite | **Sarvam AI** (`sarvam-105b`, Document AI, `embeddinggemma-2`, `bulbul:v4-flash`, `saaras:v4`, `mayura:v1`) | PDF extraction, embeddings, grounded chat/JSON, MP3 TTS, auto-detect STT, translation |
 | Web Search | **Tavily Search API** *(Brave Search supported)* | Live external web retrieval for Web Research & PDF comparison |
 | Fallback LLM | **Google Gemini Flash-Lite Chain** | Automatic rotation across `3.1-flash-lite` → `3.5-flash-lite` → `flash-lite-latest` → `3-flash-preview` → `3.5-flash` |
-| Security & Testing | **Rate Limiter**, `%PDF-` magic-byte guard, **Node Test Runner** | Per-user endpoint throttling, strict ownership checks, 13 unit test suites (`npm test`) |
+| Visual Understanding | **Configurable Gemini vision model** | Analyzes selected single-page PDF slices with structured evidence; defaults to `gemini-3.5-flash-lite` with `gemini-3.8-flash` fallback |
+| Security & Testing | **Rate Limiter**, `%PDF-` magic-byte guard, **Node Test Runner** | Per-user endpoint throttling, strict ownership checks, 57 unit tests (`npm test`) |
 
 ---
 
@@ -164,7 +169,8 @@ SunoDocs/
 │   ├── types/                        # Shared TypeScript interfaces
 │   └── proxy.ts                      # Next.js 16 optimistic auth redirect guard
 ├── tests/
-│   └── unit/core.test.mjs            # 13 unit tests (citations, SM-2, scoring, guards…)
+│   ├── unit/core.test.mjs            # Core tests (citations, SM-2, scoring, guards…)
+│   └── unit/visual.test.mjs          # Visual detection, PDF slicing, RRF, citations
 ├── .env.example                      # Environment variable template
 ├── next.config.ts                    # Compression, image formats, LAN dev origins
 ├── package.json                      # Scripts (-H 0.0.0.0 dev/start, prisma generate)
@@ -243,10 +249,12 @@ Open **`http://localhost:3000`** on your computer.
 
 ### Production Build & Verification
 ```bash
-npm test          # Runs 13 unit tests
+npm test          # Runs 57 unit tests
 npm run lint      # Runs ESLint
 npm run build     # Runs prisma generate && next build
 npm run start     # Serves the production build on http://0.0.0.0:3000
 ```
 
 > **Windows tip:** Stop any running dev/start server (`Ctrl + C`) before running `npm run build` so `prisma generate` isn't blocked by a locked query-engine DLL.
+
+> **VS Code Prisma warning:** This project uses Prisma 6.19.3. Workspace settings pin the Prisma extension to its Prisma 6 language server. If the editor reports that datasource `url` is unsupported, run **Prisma: Restart Language Server** from the Command Palette. Verify the project schema with `pnpm exec prisma validate`; Prisma 7 datasource migration instructions do not apply to this version.

@@ -20,4 +20,7 @@ export interface RetrievalOptions {
   documentIds: string[];
   query: string;
   topK?: number;
+  queryEmbedding?: Promise<QueryEmbedding | null>;
 }
+
+export interface QueryEmbedding { vector: number[]; model: string }

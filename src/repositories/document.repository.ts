@@ -1,6 +1,10 @@
 import { Prisma, type DocumentStatus } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import type { NormalizedExtractedPage } from "@/lib/sarvam/document-ai";
+import { shouldAnalyzeVisualPage } from "@/lib/visual/vision";
+import { chunkRepository } from "@/repositories/chunk.repository";
+import { chunkDocumentPages } from "@/lib/rag/chunker";
+import { Errors } from "@/lib/errors/app-error";
 
 export interface ListDocumentsParams {
   userId: string;
@@ -157,6 +161,10 @@ export const documentRepository = {
   ) {
     return prisma.$transaction(
       async (tx) => {
+        // Two server processes must not republish chunks with different citation IDs.
+        const [locked] = await tx.$queryRaw<Array<{ status: DocumentStatus }>>`SELECT status FROM "Document" WHERE id = ${documentId} AND "userId" = ${userId} FOR UPDATE`;
+        if (!locked) throw Errors.notFound("Document not found.");
+        if (locked.status === "COMPLETED") return tx.document.findUniqueOrThrow({ where: { id: documentId } });
         const BATCH_SIZE = 25;
         for (let start = 0; start < pages.length; start += BATCH_SIZE) {
           const slice = pages.slice(start, start + BATCH_SIZE);
@@ -171,6 +179,7 @@ export const documentRepository = {
               ${page.tokenCount},
               ${page.hasImages},
               ${JSON.stringify(page.ocrMetadata)}::jsonb,
+              ${shouldAnalyzeVisualPage(page) ? "PENDING" : "SKIPPED"}::"VisualProcessingStatus",
               NOW(),
               NOW()
             )`;
@@ -181,7 +190,7 @@ export const documentRepository = {
               Prisma.sql`
                 INSERT INTO "DocumentPage" (
                   "id", "documentId", "pageNumber", "content", "markdown",
-                  "tokenCount", "hasImages", "ocrMetadata", "createdAt", "updatedAt"
+                  "tokenCount", "hasImages", "ocrMetadata", "visualStatus", "createdAt", "updatedAt"
                 )
                 VALUES ${Prisma.join(values)}
                 ON CONFLICT ("documentId", "pageNumber") DO UPDATE SET
@@ -190,11 +199,17 @@ export const documentRepository = {
                   "tokenCount" = EXCLUDED."tokenCount",
                   "hasImages" = EXCLUDED."hasImages",
                   "ocrMetadata" = EXCLUDED."ocrMetadata",
+                  "visualStatus" = CASE WHEN "DocumentPage"."visualStatus" = 'COMPLETED' THEN 'COMPLETED'::"VisualProcessingStatus" ELSE EXCLUDED."visualStatus" END,
                   "updatedAt" = NOW()
               `
             );
           }
         }
+
+        // Publish FTS-ready chunks atomically before marking the document ready.
+        const extracted = await tx.documentPage.findMany({ where: { documentId }, orderBy: { pageNumber: "asc" }, select: { id: true, pageNumber: true, content: true } });
+        const chunks = chunkDocumentPages(extracted);
+        await chunkRepository.replaceDocumentChunks(documentId, chunks, null, [], tx);
 
         const updated = await tx.document.update({
           where: { id: documentId },

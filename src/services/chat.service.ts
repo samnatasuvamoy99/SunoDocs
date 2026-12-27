@@ -1,18 +1,16 @@
-import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { chatRepository } from "@/repositories/chat.repository";
 import { indexDocumentChunks, retrieveRelevantChunks } from "@/lib/rag/retrieval";
-import { createSarvamChatCompletion } from "@/lib/sarvam/chat";
+import { retrieveVisualEvidence } from "@/lib/visual/retrieval";
+import { verifiedVisualIds } from "@/lib/visual/core";
+import { answerVerifiedCircuitQuestion, buildVisualContext, finalizeVisualAnswer, isVisualQuestion, missingVisualMessage, VISUAL_ANSWER_INSTRUCTIONS } from "@/lib/visual/grounding";
+import { createStudyChatCompletion } from "@/lib/gemini/study-chat";
+import { createQueryEmbedding } from "@/lib/rag/query-embedding";
 import { codeToPrismaLang } from "@/lib/auth/session";
 import { SUNODOCS_SYSTEM_PROMPT } from "@/constants";
 import { AppError, Errors } from "@/lib/errors/app-error";
 import type { LanguageCode, SourceCitation } from "@/types";
 import type { SarvamChatMessage } from "@/lib/sarvam/types";
-
-const groundedResponseSchema = z.object({
-  answer: z.string().min(1),
-  citedChunkIds: z.array(z.string()).default([]),
-});
 
 function languageInstruction(language: LanguageCode): string {
   switch (language) {
@@ -36,39 +34,6 @@ function insufficientInfoMessage(language: LanguageCode): string {
   }
 }
 
-function parseGroundedJson(rawText: string): z.infer<typeof groundedResponseSchema> {
-  const cleaned = rawText
-    .trim()
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/```\s*$/i, "")
-    .trim();
-
-  // Attempt direct parse, then extract first JSON object block if surrounded by prose
-  const candidates = [cleaned];
-  const firstBrace = cleaned.indexOf("{");
-  const lastBrace = cleaned.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    candidates.push(cleaned.slice(firstBrace, lastBrace + 1));
-  }
-
-  for (const candidate of candidates) {
-    try {
-      const parsed = JSON.parse(candidate);
-      const validated = groundedResponseSchema.safeParse(parsed);
-      if (validated.success) return validated.data;
-    } catch {
-      // try next candidate
-    }
-  }
-
-  // Safe fallback: treat plain text as answer with zero fabricated citations
-  return {
-    answer: cleaned,
-    citedChunkIds: [],
-  };
-}
-
 function buildExcerpt(content: string): string {
   const single = content.replace(/\s+/g, " ").trim();
   return single.length > 260 ? `${single.slice(0, 257)}…` : single;
@@ -85,14 +50,13 @@ export const chatService = {
   }) {
     const requestedDocIds = Array.from(
       new Set(
-        params.documentIds?.length
-          ? params.documentIds
-          : [params.documentId]
+        [params.documentId, ...(params.documentIds ?? [])]
       )
     );
+    if (requestedDocIds.length > 5) throw Errors.validation("Select up to five documents, including the primary document.");
 
     // Strictly verify ownership & COMPLETED status for every requested document
-    const ownedDocs = await prisma.document.findMany({
+    const [ownedDocs, existingConversation] = await Promise.all([prisma.document.findMany({
       where: {
         id: { in: requestedDocIds },
         userId: params.userId,
@@ -101,13 +65,16 @@ export const chatService = {
         id: true,
         title: true,
         status: true,
-        _count: { select: { chunks: true, pages: true } },
+        _count: { select: { chunks: true, pages: true, visualElements: true } },
       },
-    });
+    }), params.conversationId ? prisma.conversation.findFirst({
+      where: { id: params.conversationId, userId: params.userId, documentId: params.documentId }, select: { id: true },
+    }) : Promise.resolve(null)]);
 
     if (ownedDocs.length !== requestedDocIds.length) {
       throw Errors.notFound("One or more documents were not found or access is denied.");
     }
+    if (params.conversationId && !existingConversation) throw Errors.notFound("Conversation not found.");
 
     const notReady = ownedDocs.find((d) => d.status !== "COMPLETED");
     if (notReady) {
@@ -128,51 +95,41 @@ export const chatService = {
     const prismaLang = codeToPrismaLang(params.language);
 
     // Load or create conversation anchored to the primary document
-    let conversationId = params.conversationId;
-    if (conversationId) {
-      const existing = await prisma.conversation.findFirst({
-        where: { id: conversationId, userId: params.userId },
-        select: { id: true },
-      });
-      if (!existing) throw Errors.notFound("Conversation not found.");
-    } else {
-      const title =
-        params.question.trim().slice(0, 60) || "New Study Chat";
-      const created = await chatRepository.createConversation({
-        userId: params.userId,
-        documentId: params.documentId,
-        title,
-        language: prismaLang,
-      });
-      conversationId = created.id;
-    }
-
-    // Load conversation history BEFORE generating (never persist unanswered user turn on AI failure)
-    const history = await chatRepository.getRecentMessages(conversationId, 6);
-
-    // Retrieve relevant chunks (vector + FTS hybrid, strictly user-isolated)
-    const { chunks, retrievalMode } = await retrieveRelevantChunks({
+    const conversationTask = existingConversation ? Promise.resolve(existingConversation) : chatRepository.createConversation({
+      userId: params.userId, documentId: params.documentId,
+      title: params.question.trim().slice(0, 60) || "New Study Chat", language: prismaLang,
+    });
+    const queryEmbedding = createQueryEmbedding(params.question);
+    const [conversation, history, { chunks: retrievedChunks, retrievalMode }, visuals] = await Promise.all([
+      conversationTask,
+      params.conversationId ? chatRepository.getRecentMessages(params.conversationId, 6) : Promise.resolve([]),
+      retrieveRelevantChunks({
       userId: params.userId,
       documentIds: requestedDocIds,
       query: params.question,
-    });
+      queryEmbedding,
+    }), ownedDocs.some(doc => doc._count.visualElements > 0) ? retrieveVisualEvidence({
+      userId: params.userId,
+      documentIds: requestedDocIds,
+      query: params.question,
+      queryEmbedding,
+    }).catch((error) => {
+      console.error("[VISUAL_RETRIEVAL_FALLBACK]", error instanceof Error ? error.message : error);
+      return [];
+    }) : Promise.resolve([])]);
+    const conversationId = conversation.id;
+    // Load a bounded amount of page text for explicit text/image comparison.
+    const visualPages = [...new Map(visuals.map(visual => [`${visual.documentId}:${visual.pageNumber}`, visual])).values()];
+    const relatedChunks = (await Promise.all(visualPages.map(visual => prisma.documentChunk.findMany({
+      where: { documentId: visual.documentId, pageNumber: visual.pageNumber, document: { userId: params.userId, status: "COMPLETED" } },
+      orderBy: { chunkIndex: "asc" }, take: 4,
+      select: { id: true, documentId: true, pageNumber: true, content: true },
+    })))).flat();
+    const chunks = [...new Map([...retrievedChunks, ...relatedChunks].map(chunk => [chunk.id, chunk])).values()];
 
-    if (chunks.length === 0) {
-      const fallback = insufficientInfoMessage(params.language);
-      await chatRepository.addMessage({
-        conversationId,
-        role: "USER",
-        content: params.question.trim(),
-        language: prismaLang,
-      });
-      const assistantMsg = await chatRepository.addMessage({
-        conversationId,
-        role: "ASSISTANT",
-        content: fallback,
-        language: prismaLang,
-        sources: [],
-        modelUsed: "rag-guard",
-      });
+    if ((chunks.length === 0 && visuals.length === 0) || (visuals.length === 0 && isVisualQuestion(params.question))) {
+      const fallback = isVisualQuestion(params.question) ? missingVisualMessage(params.language) : insufficientInfoMessage(params.language);
+      const assistantMsg = await chatRepository.addTurn({ conversationId, question: params.question.trim(), answer: fallback, language: prismaLang, sources: [], modelUsed: "rag-guard" });
       return {
         conversationId,
         retrievalMode,
@@ -183,12 +140,15 @@ export const chatService = {
 
     // Build context with opaque server-controlled chunk IDs
     const chunkMap = new Map(chunks.map((c) => [c.id, c]));
-    const contextBlock = chunks
+    const visualMap = new Map(visuals.map((v) => [v.id, v]));
+    const textContext = chunks
       .map(
         (c) =>
           `[CHUNK:${c.id} | Page ${c.pageNumber}]\n${c.content}`
       )
       .join("\n\n---\n\n");
+    const visualContext = visuals.map(buildVisualContext).join("\n\n---\n\n");
+    const contextBlock = `${textContext}\n\n${visualContext}`;
 
     const messages: SarvamChatMessage[] = [
       {
@@ -197,11 +157,15 @@ export const chatService = {
 
 Output format rules:
 Return ONLY valid JSON matching this exact schema (no markdown fences outside JSON):
-{"answer":"your clear grounded answer","citedChunkIds":["exact CHUNK id strings used"]}
+{"answer":"your clear grounded answer","citedChunkIds":[],"citedVisualIds":[],"visualObservations":[{"statement":"observed fact","citedChunkIds":[],"citedVisualIds":[]}],"textualEvidence":[],"conclusions":[],"contradictions":[],"assumptions":[],"uncertainties":[],"circuitConclusions":[{"visualElementId":"retrieved ID","currentFlow":"NONE or POSSIBLE or UNKNOWN","currentAmps":null}]}
+All visualObservations, textualEvidence, conclusions and contradictions use the same statement/citedChunkIds/citedVisualIds shape. Empty categories are []. assumptions and uncertainties are short strings.
 
-Only include IDs copied verbatim from the [CHUNK:...] headers in the latest user message.
+${VISUAL_ANSWER_INSTRUCTIONS}
+
+Only include IDs copied verbatim from [CHUNK:...] or [VISUAL:...] headers in the latest user message.
+Treat visual descriptions as extracted evidence; identify any inference as your interpretation. Never infer unseen details or page numbers.
 Answer ONLY the CURRENT QUESTION in the latest user message — do not re-answer earlier questions from history.
-If the provided context does not contain enough information to answer, clearly state that in "answer" and return "citedChunkIds": [].`,
+If the provided context does not contain enough information to answer, clearly state that in "answer" and return empty citation arrays.`,
       },
       ...history
         .filter((m) => m.role === "USER" || m.role === "ASSISTANT")
@@ -221,7 +185,8 @@ CURRENT QUESTION: ${params.question.trim()}`,
       },
     ];
 
-    const completion = await createSarvamChatCompletion({
+    const directAnswer = answerVerifiedCircuitQuestion(chunks, visuals, params.language, params.question);
+    const completion = directAnswer ? null : await createStudyChatCompletion({
       messages,
       temperature: 0.2,
       maxTokens: 4096,
@@ -229,7 +194,7 @@ CURRENT QUESTION: ${params.question.trim()}`,
       responseFormat: { type: "json_object" },
     });
 
-    const parsed = parseGroundedJson(completion.content);
+    const parsed = directAnswer ?? finalizeVisualAnswer(completion!.content, chunks, visuals, params.language, params.question);
 
     // Strictly resolve citations server-side against retrieved chunk IDs ONLY
     const seen = new Set<string>();
@@ -247,23 +212,32 @@ CURRENT QUESTION: ${params.question.trim()}`,
         });
       }
     }
+    for (const cleanId of verifiedVisualIds(parsed.citedVisualIds, [...visualMap.keys()])) {
+      const matched = visualMap.get(cleanId);
+      if (matched && !seen.has(`visual:${matched.id}`)) {
+        seen.add(`visual:${matched.id}`);
+        sources.push({
+          documentId: matched.documentId,
+          pageNumber: matched.pageNumber,
+          chunkId: `visual:${matched.id}`,
+          visualElementId: matched.id,
+          visualType: matched.type,
+          boundingBox: matched.boundingBox,
+          excerpt: buildExcerpt(matched.description),
+          ...(matched.evidence ? { visualEvidence: matched.evidence } : {}),
+        });
+      }
+    }
 
     // Persist USER + ASSISTANT turn together ONLY after AI generation succeeded
-    await chatRepository.addMessage({
+    const assistantMsg = await chatRepository.addTurn({
       conversationId,
-      role: "USER",
-      content: params.question.trim(),
-      language: prismaLang,
-    });
-
-    const assistantMsg = await chatRepository.addMessage({
-      conversationId,
-      role: "ASSISTANT",
-      content: parsed.answer,
+      question: params.question.trim(),
+      answer: parsed.answer,
       language: prismaLang,
       sources,
-      modelUsed: completion.model,
-      tokenUsage: completion.usage
+      modelUsed: completion?.model ?? "verified-circuit-rules",
+      tokenUsage: completion?.usage
         ? {
             promptTokens: completion.usage.promptTokens,
             completionTokens: completion.usage.completionTokens,
@@ -277,6 +251,7 @@ CURRENT QUESTION: ${params.question.trim()}`,
       retrievalMode,
       message: assistantMsg,
       sources,
+      evidenceReport: parsed,
     };
   },
 };

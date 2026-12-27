@@ -38,6 +38,7 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { useAppLanguage } from "@/components/providers";
 import { DOCUMENT_STATUS_META, LIMITS } from "@/constants";
 import { formatBytes } from "@/lib/utils/format";
+import { mapConcurrent } from "@/lib/utils/async";
 import { cn } from "@/lib/utils/cn";
 import type { DocumentStatus } from "@/types";
 
@@ -124,9 +125,12 @@ function LibraryContent() {
 
   React.useEffect(() => {
     if (activeDocs.length === 0) return;
+    let inFlight = false;
     const timer = setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
       let changed = false;
-      for (const doc of activeDocs) {
+      await mapConcurrent(activeDocs, 3, async doc => {
         try {
           const res = await fetch(`/api/documents/${doc.id}/status`);
           if (res.ok) {
@@ -141,8 +145,9 @@ function LibraryContent() {
         } catch {
           // ignore transient poll error
         }
-      }
+      });
       if (changed) queryClient.invalidateQueries({ queryKey: ["documents"] });
+      inFlight = false;
     }, 4500);
     return () => clearInterval(timer);
   }, [activeDocs, queryClient]);

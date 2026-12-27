@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Bookmark,
@@ -65,6 +65,7 @@ interface ExtractedPage {
 }
 
 export default function ReaderWorkspacePage() {
+  const router = useRouter();
   const params = useParams<{ documentId: string }>();
   const documentId = params?.documentId ?? "";
   const queryClient = useQueryClient();
@@ -84,7 +85,7 @@ export default function ReaderWorkspacePage() {
   const [highlightedChunkId, setHighlightedChunkId] = React.useState<string | null>(
     null
   );
-  const initializedPageRef = React.useRef(false);
+  const initializedPageRef = React.useRef("");
 
   const {
     data: docRes,
@@ -105,17 +106,21 @@ export default function ReaderWorkspacePage() {
   const doc = docRes?.data;
 
   React.useEffect(() => {
-    if (doc && !initializedPageRef.current) {
-      initializedPageRef.current = true;
+    if (doc && initializedPageRef.current !== doc.id) {
+      initializedPageRef.current = doc.id;
+      const linkedPage = Number(new URLSearchParams(window.location.search).get("page"));
       const savedPage = doc.readingProgress[0]?.currentPage ?? 1;
-      setCurrentPage(Math.max(1, savedPage));
+      setCurrentPage(Number.isInteger(linkedPage) && linkedPage >= 1 && linkedPage <= doc.pageCount ? linkedPage : Math.max(1, savedPage));
     }
   }, [doc]);
 
   // Poll status while processing
   React.useEffect(() => {
     if (!doc || (doc.status !== "QUEUED" && doc.status !== "PROCESSING")) return;
+    let inFlight = false;
     const timer = setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const res = await fetch(`/api/documents/${doc.id}/status`);
         if (res.ok) {
@@ -134,6 +139,8 @@ export default function ReaderWorkspacePage() {
         }
       } catch {
         // ignore transient poll errors
+      } finally {
+        inFlight = false;
       }
     }, 4000);
     return () => clearInterval(timer);
@@ -242,8 +249,12 @@ export default function ReaderWorkspacePage() {
   });
 
   const handleCitationJump = (citation: SourceCitation) => {
+    if (citation.documentId !== documentId) {
+      router.push(`/dashboard/reader/${encodeURIComponent(citation.documentId)}?page=${citation.pageNumber}`);
+      return;
+    }
     setCurrentPage(citation.pageNumber);
-    setHighlightedChunkId(citation.chunkId);
+    setHighlightedChunkId(citation.visualElementId ? null : citation.chunkId);
     setRightTab("citations");
     setMobileTab("pdf");
   };

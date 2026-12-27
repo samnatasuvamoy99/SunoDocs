@@ -4,10 +4,13 @@ import { chunkDocumentPages } from "./chunker";
 import { createSarvamEmbeddingProvider } from "@/lib/sarvam/embeddings";
 import { LIMITS } from "@/constants";
 import type { ChunkCandidate, RetrievalOptions } from "./types";
+import { createQueryEmbedding } from "./query-embedding";
+import { mapConcurrent, singleFlight } from "@/lib/utils/async";
 
 const EMBED_BATCH_SIZE = 16;
 const MIN_COSINE_SIMILARITY = 0.65; // Calibrated for Sarvam embeddinggemma-2 (unrelated ~0.57, cross-lingual match ~0.76, exact ~0.87)
 const RRF_K = 60;
+const indexOnce = singleFlight<IndexingResult>();
 
 export interface IndexingResult {
   documentId: string;
@@ -25,6 +28,10 @@ export interface IndexingResult {
 export async function indexDocumentChunks(
   documentId: string
 ): Promise<IndexingResult> {
+  return indexOnce(documentId, () => enrichDocumentChunks(documentId));
+}
+
+async function enrichDocumentChunks(documentId: string): Promise<IndexingResult> {
   const pages = await prisma.documentPage.findMany({
     where: { documentId },
     orderBy: { pageNumber: "asc" },
@@ -51,43 +58,25 @@ export async function indexDocumentChunks(
   }
 
   const provider = createSarvamEmbeddingProvider();
-  const embeddings: Array<number[] | null> = new Array(chunks.length).fill(null);
-  let embeddedCount = 0;
-  let anyEmbeddingSucceeded = false;
-
-  for (let start = 0; start < chunks.length; start += EMBED_BATCH_SIZE) {
-    const slice = chunks.slice(start, start + EMBED_BATCH_SIZE);
-    try {
-      const vectors = await provider.embedTexts(slice.map((c) => c.content));
-      for (let i = 0; i < vectors.length; i++) {
-        if (vectors[i]?.length === provider.dimensions) {
-          embeddings[start + i] = vectors[i];
-          embeddedCount++;
-          anyEmbeddingSucceeded = true;
-        }
-      }
-    } catch (err) {
-      console.error(
-        "[RAG_EMBED_BATCH_WARN]",
-        err instanceof Error ? err.message : err
-      );
-      // Continue cleanly; chunks remain searchable via PostgreSQL full-text search
-    }
+  let existing = await prisma.documentChunk.findMany({ where: { documentId }, orderBy: { chunkIndex: "asc" }, select: { id: true, content: true, embeddingModel: true, pageId: true, pageNumber: true, chunkIndex: true } });
+  if (existing.length !== chunks.length || existing.some((row, index) => row.content !== chunks[index].content || row.pageNumber !== chunks[index].pageNumber || row.pageId !== chunks[index].pageId || row.chunkIndex !== chunks[index].chunkIndex)) {
+    // Make keyword retrieval available before any slow embedding request.
+    await chunkRepository.replaceDocumentChunks(documentId, chunks, null, []);
+    existing = await prisma.documentChunk.findMany({ where: { documentId }, orderBy: { chunkIndex: "asc" }, select: { id: true, content: true, embeddingModel: true, pageId: true, pageNumber: true, chunkIndex: true } });
   }
-
-  const savedCount = await chunkRepository.replaceDocumentChunks(
-    documentId,
-    chunks,
-    anyEmbeddingSucceeded ? provider.modelName : null,
-    embeddings
-  );
-
-  return {
-    documentId,
-    chunkCount: savedCount,
-    embeddedCount,
-    embeddingModel: anyEmbeddingSucceeded ? provider.modelName : null,
-  };
+  const pending = existing.filter(row => row.embeddingModel !== provider.modelName);
+  const batches = Array.from({ length: Math.ceil(pending.length / EMBED_BATCH_SIZE) }, (_, index) => pending.slice(index * EMBED_BATCH_SIZE, (index + 1) * EMBED_BATCH_SIZE));
+  const counts = await mapConcurrent(batches, 2, async batch => {
+    try {
+      const vectors = await provider.embedTexts(batch.map(row => row.content));
+      const updates = batch.flatMap((row, index) => vectors[index]?.length === 768 && vectors[index].every(Number.isFinite) ? [{ id: row.id, content: row.content, vector: vectors[index] }] : []);
+      return await chunkRepository.updateEmbeddings(documentId, updates, provider.modelName);
+    } catch {
+      return 0; // FTS-ready rows and their citation IDs remain intact.
+    }
+  });
+  const embeddedCount = existing.length - pending.length + counts.reduce((sum, count) => sum + count, 0);
+  return { documentId, chunkCount: existing.length, embeddedCount, embeddingModel: embeddedCount ? provider.modelName : null };
 }
 
 /**
@@ -100,19 +89,21 @@ export async function retrieveRelevantChunks(
 ): Promise<{ chunks: ChunkCandidate[]; retrievalMode: "vector" | "fts" | "hybrid" }> {
   const topK = options.topK ?? LIMITS.TOP_K;
   const fetchLimit = Math.max(topK * 2, 10);
-  const provider = createSarvamEmbeddingProvider();
+  const ftsTask = chunkRepository.searchByFullText({
+    userId: options.userId, documentIds: options.documentIds, query: options.query, topK: fetchLimit,
+  }).catch(() => []);
 
   let vectorRows: Awaited<ReturnType<typeof chunkRepository.searchByVector>> = [];
   let vectorOk = false;
 
   try {
-    const [queryEmbedding] = await provider.embedTexts([options.query]);
-    if (queryEmbedding?.length === provider.dimensions) {
+    const embedding = await (options.queryEmbedding ?? createQueryEmbedding(options.query));
+    if (embedding) {
       vectorRows = await chunkRepository.searchByVector({
         userId: options.userId,
         documentIds: options.documentIds,
-        queryEmbedding,
-        embeddingModel: provider.modelName,
+        queryEmbedding: embedding.vector,
+        embeddingModel: embedding.model,
         topK: fetchLimit,
       });
       vectorOk = true;
@@ -124,14 +115,7 @@ export async function retrieveRelevantChunks(
     );
   }
 
-  const ftsRows = await chunkRepository
-    .searchByFullText({
-      userId: options.userId,
-      documentIds: options.documentIds,
-      query: options.query,
-      topK: fetchLimit,
-    })
-    .catch(() => []);
+  const ftsRows = await ftsTask;
 
   const filteredVector = vectorRows.filter(
     (r) => r.similarity >= MIN_COSINE_SIMILARITY

@@ -27,17 +27,17 @@ export interface FtsSearchRow {
   rank: number;
 }
 
-const INSERT_BATCH_SIZE = 25;
+const INSERT_BATCH_SIZE = 100;
 
 export const chunkRepository = {
   async replaceDocumentChunks(
     documentId: string,
     chunks: GeneratedChunk[],
     embeddingModel: string | null,
-    embeddings: Array<number[] | null>
+    embeddings: Array<number[] | null>,
+    transaction?: Prisma.TransactionClient
   ) {
-    return prisma.$transaction(
-      async (tx) => {
+    const write = async (tx: Prisma.TransactionClient) => {
         await tx.documentChunk.deleteMany({ where: { documentId } });
 
         for (let start = 0; start < chunks.length; start += INSERT_BATCH_SIZE) {
@@ -85,9 +85,16 @@ export const chunkRepository = {
         }
 
         return chunks.length;
-      },
-      { maxWait: 15_000, timeout: 60_000 }
-    );
+      };
+    return transaction ? write(transaction) : prisma.$transaction(write, { maxWait: 15_000, timeout: 60_000 });
+  },
+
+  async updateEmbeddings(documentId: string, updates: Array<{ id: string; content: string; vector: number[] }>, model: string) {
+    if (!updates.length) return 0;
+    const values = updates.map(row => Prisma.sql`(${row.id}, ${row.content}, ${toVectorLiteral(row.vector)}::vector)`);
+    return prisma.$executeRaw(Prisma.sql`UPDATE "DocumentChunk" c SET "embedding" = v.embedding, "embeddingModel" = ${model}
+      FROM (VALUES ${Prisma.join(values)}) AS v(id, content, embedding)
+      WHERE c.id = v.id AND c."documentId" = ${documentId} AND c.content = v.content`);
   },
 
   /**

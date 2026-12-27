@@ -88,6 +88,7 @@ export const auth = betterAuth({
     },
   },
   advanced: {
+    database: { joins: true },
     useSecureCookies:
       process.env.NODE_ENV === "production" && appUrl.startsWith("https://"),
   },

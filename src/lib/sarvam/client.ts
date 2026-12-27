@@ -50,8 +50,6 @@ export async function sarvamFetch<T>(
         cache: "no-store",
       });
 
-      clearTimeout(timer);
-
       if (!response.ok) {
         const bodyText = await response.text().catch(() => "");
         const err = classifySarvamHttpError(response.status, bodyText);
@@ -90,6 +88,8 @@ export async function sarvamFetch<T>(
         continue;
       }
       throw lastError;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

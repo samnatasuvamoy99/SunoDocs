@@ -4,6 +4,7 @@ import { loginSchema } from "@/lib/validation/schemas";
 import { handleApiError } from "@/lib/errors/api-response";
 
 export async function POST(request: Request) {
+  const started = performance.now();
   try {
     const raw = await request.json();
     const parsed = loginSchema.parse(raw);
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
     }
 
     const res = NextResponse.json({ success: true, data }, { status: 200 });
+    res.headers.set("Server-Timing", `login;dur=${(performance.now() - started).toFixed(1)}`);
     response.headers.getSetCookie().forEach((cookie) => {
       res.headers.append("set-cookie", cookie);
     });

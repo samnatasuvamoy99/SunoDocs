@@ -36,6 +36,23 @@ enum DocumentStatus {
   FAILED
 }
 
+enum VisualProcessingStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+enum VisualElementType {
+  IMAGE
+  DIAGRAM
+  TABLE
+  GRAPH
+  EQUATION
+  FLOWCHART
+}
+
 enum MessageRole {
   USER
   ASSISTANT
@@ -267,6 +284,7 @@ model Document {
   user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   pages           DocumentPage[]
   chunks          DocumentChunk[]
+  visualElements  DocumentVisualElement[]
   conversations   Conversation[]
   summaries       Summary[]
   bookmarks       Bookmark[]
@@ -290,11 +308,16 @@ model DocumentPage {
   tokenCount  Int      @default(0)
   hasImages   Boolean  @default(false)
   ocrMetadata Json?
+  visualStatus VisualProcessingStatus @default(PENDING)
+  visualAttempts Int @default(0)
+  visualError String?
+  visualProcessedAt DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   document Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
   chunks   DocumentChunk[]
+  visualElements DocumentVisualElement[]
 
   @@unique([documentId, pageNumber])
   @@index([documentId])
@@ -315,9 +338,38 @@ model DocumentChunk {
 
   document Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
   page     DocumentPage? @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  visualElements DocumentVisualElement[]
 
   @@unique([documentId, chunkIndex])
   @@index([documentId, pageNumber])
+}
+
+model DocumentVisualElement {
+  id String @id @default(cuid())
+  documentId String
+  pageId String
+  pageNumber Int
+  ordinal Int
+  type VisualElementType
+  // Top-left-origin rectangle in normalized 0..1000 PDF page coordinates.
+  boundingBox Json
+  description String @db.Text
+  labels Json @default("[]")
+  associatedChunkId String?
+  embeddingModel String?
+  embedding Unsupported("vector(768)")?
+  modelUsed String
+  processingMetadata Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  page DocumentPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  associatedChunk DocumentChunk? @relation(fields: [associatedChunkId], references: [id], onDelete: SetNull)
+
+  @@unique([documentId, pageNumber, ordinal])
+  @@index([documentId, pageNumber])
+  @@index([associatedChunkId])
 }
 
 // ---------------------------------------------------------------------------

@@ -8,7 +8,10 @@
     "start": "next start -H 0.0.0.0",
     "postinstall": "prisma generate",
     "lint": "eslint",
-    "test": "node --test tests/unit/*.test.mjs"
+    "test": "node --test tests/unit/*.test.mjs",
+    "test:integration": "node --env-file=.env --require ./scripts/register-ts.cjs --test tests/integration/*.test.cjs",
+    "worker:visuals": "node --env-file=.env scripts/visual-worker.cjs",
+    "worker:visuals:once": "node --env-file=.env scripts/visual-worker.cjs --once"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.29",
@@ -31,6 +34,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",

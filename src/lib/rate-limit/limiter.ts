@@ -15,6 +15,7 @@ const DEFAULT_RULES: RateLimitConfigMap = {
   generate: { max: 10, windowSec: 60 },
   exam: { max: 12, windowSec: 60 },
   research: { max: 20, windowSec: 60 },
+  visual: { max: 12, windowSec: 60 },
 };
 
 function getRules(): RateLimitConfigMap {

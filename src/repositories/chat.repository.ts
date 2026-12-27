@@ -3,6 +3,23 @@ import { prisma } from "@/lib/db/prisma";
 import type { PrismaLanguageCode, SourceCitation } from "@/types";
 
 export const chatRepository = {
+  /** Save the complete turn in one transaction and touch conversation only once. */
+  async addTurn(data: {
+    conversationId: string; question: string; answer: string; language: PrismaLanguageCode;
+    sources: SourceCitation[]; modelUsed: string; tokenUsage?: Prisma.InputJsonValue;
+  }) {
+    const userCreatedAt = new Date();
+    const assistantCreatedAt = new Date(userCreatedAt.getTime() + 1);
+    const [messages] = await prisma.$transaction([
+      prisma.message.createManyAndReturn({ data: [
+        { conversationId: data.conversationId, role: "USER", content: data.question, language: data.language, createdAt: userCreatedAt },
+        { conversationId: data.conversationId, role: "ASSISTANT", content: data.answer, language: data.language,
+          sources: data.sources as unknown as Prisma.InputJsonValue, modelUsed: data.modelUsed, tokenUsage: data.tokenUsage, createdAt: assistantCreatedAt },
+      ] }),
+      prisma.conversation.update({ where: { id: data.conversationId }, data: { updatedAt: new Date() } }),
+    ]);
+    return messages.find(message => message.role === "ASSISTANT")!;
+  },
   async listConversations(userId: string, documentId?: string) {
     return prisma.conversation.findMany({
       where: {

@@ -29,7 +29,8 @@ interface RawChatCompletionsResponse {
  * Server-side only.
  */
 export async function createSarvamChatCompletion(
-  request: SarvamChatRequest
+  request: SarvamChatRequest,
+  options: { timeoutMs?: number; retries?: number; maxAttempts?: number } = {}
 ): Promise<SarvamChatResponse> {
   const config = getSarvamConfig();
   const model = request.model ?? config.models.chat;
@@ -56,14 +57,16 @@ export async function createSarvamChatCompletion(
   }
 
   let lastError: SarvamError | null = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const maxAttempts = Math.max(1, Math.min(2, options.maxAttempts ?? 2));
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       const raw = await sarvamFetch<RawChatCompletionsResponse>(
         config.endpoints.chatCompletions,
         {
           method: "POST",
           headers,
-          timeoutMs: config.timeoutsMs.chat,
+          timeoutMs: options.timeoutMs ?? config.timeoutsMs.chat,
+          retries: options.retries,
           body: JSON.stringify(payload),
         }
       );
@@ -93,7 +96,7 @@ export async function createSarvamChatCompletion(
           "Sarvam chat completion returned an empty or truncated response.",
           { retryable: true }
         );
-        if (attempt === 0) {
+        if (attempt + 1 < maxAttempts) {
           await new Promise((r) => setTimeout(r, 400));
           continue;
         }
@@ -113,7 +116,7 @@ export async function createSarvamChatCompletion(
           : undefined,
       };
     } catch (error) {
-      if (error instanceof SarvamError && error.retryable && attempt === 0) {
+      if (error instanceof SarvamError && error.retryable && attempt + 1 < maxAttempts) {
         lastError = error;
         await new Promise((r) => setTimeout(r, 500));
         continue;
