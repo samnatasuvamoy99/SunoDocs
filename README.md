@@ -38,8 +38,7 @@
 
 ## 3. Architecture Diagram
 
-The multimodal visual-evidence pipeline and setup are documented in [Multimodal RAG](./docs/MULTIMODAL_RAG.md).
-Performance changes and measured timings are documented in [Performance](./docs/PERFORMANCE.md).
+
 
 ![SunoDocs Architecture with Multimodal RAG](./sunodocs-multimodal-architecture.png)
 
