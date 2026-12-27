@@ -41,7 +41,7 @@
 The multimodal visual-evidence pipeline and setup are documented in [Multimodal RAG](./docs/MULTIMODAL_RAG.md).
 Performance changes and measured timings are documented in [Performance](./docs/PERFORMANCE.md).
 
-![SunoDocs Architecture with Multimodal RAG](./sunodocs-architecture.png)
+![SunoDocs Architecture with Multimodal RAG](./sunodocs-multimodal-architecture.png)
 
 ### How the RAG & Server Pipeline Works
 1. **PDF Upload & Storage:** Validated (`%PDF-` signature, `20 MB` cap with compression links for oversized files) and uploaded privately to **Cloudinary** (`authenticated` `raw` asset).
@@ -174,7 +174,7 @@ SunoDocs/
 ├── .env.example                      # Environment variable template
 ├── next.config.ts                    # Compression, image formats, LAN dev origins
 ├── package.json                      # Scripts (-H 0.0.0.0 dev/start, prisma generate)
-└── sunodocs-architecture.png         # Updated multimodal RAG architecture diagram
+└── sunodocs-multimodal-architecture.png # Updated multimodal RAG architecture diagram
 ```
 
 ---
