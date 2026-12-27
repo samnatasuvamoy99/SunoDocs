@@ -204,30 +204,7 @@ pnpm install
 # or: npm install
 ```
 
-### Step 2: Configure Environment Variables
-Copy `.env.example` to `.env` and fill in your server-side credentials (**never** prefix secret keys with `NEXT_PUBLIC_`):
 
-```bash
-cp .env.example .env
-```
-
-Key variables required:
-```env
-DATABASE_URL="postgresql://USER:PASSWORD@HOST-pooler/DATABASE?sslmode=require"
-DIRECT_URL="postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require"
-AUTH_SECRET="your-32-plus-char-random-secret"
-APP_URL="http://localhost:3000"
-
-SARVAM_API_KEY="your-sarvam-key"
-CLOUDINARY_CLOUD_NAME="your-cloud-name"
-CLOUDINARY_API_KEY="your-api-key"
-CLOUDINARY_API_SECRET="your-api-secret"
-
-# Optional Web Research & Fallback
-WEB_SEARCH_PROVIDER="tavily"
-TAVILY_API_KEY="your-tavily-key"
-GEMINI_API_KEY="your-gemini-key"
-```
 
 ### Step 3: Set Up the Database (`Neon` + `pgvector`)
 ```bash
@@ -254,6 +231,3 @@ npm run build     # Runs prisma generate && next build
 npm run start     # Serves the production build on http://0.0.0.0:3000
 ```
 
-> **Windows tip:** Stop any running dev/start server (`Ctrl + C`) before running `npm run build` so `prisma generate` isn't blocked by a locked query-engine DLL.
-
-> **VS Code Prisma warning:** This project uses Prisma 6.19.3. Workspace settings pin the Prisma extension to its Prisma 6 language server. If the editor reports that datasource `url` is unsupported, run **Prisma: Restart Language Server** from the Command Palette. Verify the project schema with `pnpm exec prisma validate`; Prisma 7 datasource migration instructions do not apply to this version.
