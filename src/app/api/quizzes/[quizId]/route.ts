@@ -1,6 +1,7 @@
 import { requireApiSession } from "@/lib/auth/session";
 import { apiSuccess, handleApiError } from "@/lib/errors/api-response";
 import { quizService } from "@/services/quiz.service";
+import { publicQuiz } from "@/lib/adaptive/quiz-view";
 
 export async function GET(
   request: Request,
@@ -10,7 +11,7 @@ export async function GET(
     const user = await requireApiSession(request);
     const { quizId } = await context.params;
     const quiz = await quizService.getById(quizId, user.id);
-    return apiSuccess(quiz);
+    return apiSuccess(publicQuiz(quiz));
   } catch (error) {
     return handleApiError(error);
   }

@@ -38,6 +38,8 @@
 
 ## 3. Architecture Diagram
 
+The dual-mode concept graph, knowledge tracing, study planner, and worker setup are documented in [Adaptive Learning](./docs/ADAPTIVE_LEARNING.md).
+
 
 
 ![SunoDocs Architecture with Multimodal RAG](./sunodocs-multimodal-architecture.png)

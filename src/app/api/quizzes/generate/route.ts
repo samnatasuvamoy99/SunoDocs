@@ -3,6 +3,7 @@ import { apiSuccess, handleApiError } from "@/lib/errors/api-response";
 import { enforceRateLimit } from "@/lib/rate-limit/limiter";
 import { quizGenerateSchema } from "@/lib/validation/schemas";
 import { quizService } from "@/services/quiz.service";
+import { publicQuiz } from "@/lib/adaptive/quiz-view";
 
 export const maxDuration = 90;
 
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
       ...parsed,
     });
 
-    return apiSuccess(quiz, 201);
+    return apiSuccess(publicQuiz(quiz), 201);
   } catch (error) {
     return handleApiError(error);
   }

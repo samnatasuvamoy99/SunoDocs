@@ -3,6 +3,7 @@ import type { LanguageCode } from "@/types";
 export interface UiMessages {
   nav: {
     dashboard: string;
+    adaptiveLearning: string;
     library: string;
     reader: string;
     audio: string;
@@ -194,6 +195,7 @@ export const MESSAGES: Record<LanguageCode, UiMessages> = {
   "en-IN": {
     nav: {
       dashboard: "Dashboard",
+      adaptiveLearning: "Adaptive Learning",
       library: "My Library",
       reader: "Reader",
       audio: "Audio Learning",
@@ -408,6 +410,7 @@ export const MESSAGES: Record<LanguageCode, UiMessages> = {
   "bn-IN": {
     nav: {
       dashboard: "ড্যাশবোর্ড",
+      adaptiveLearning: "অভিযোজিত শিক্ষা",
       library: "আমার লাইব্রেরি",
       reader: "রিডার",
       audio: "অডিও লার্নিং",
@@ -622,6 +625,7 @@ export const MESSAGES: Record<LanguageCode, UiMessages> = {
   "hi-IN": {
     nav: {
       dashboard: "डैशबोर्ड",
+      adaptiveLearning: "अनुकूली शिक्षा",
       library: "मेरी लाइब्रेरी",
       reader: "रीडर",
       audio: "ऑडियो लर्निंग",

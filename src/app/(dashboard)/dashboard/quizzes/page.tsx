@@ -45,7 +45,7 @@ interface QuizRecord {
   difficulty: QuizDifficulty;
   language: string;
   questionCount: number;
-  document: { id: string; title: string };
+  document: { id: string; title: string } | null;
   questions?: QuizQuestion[];
   _count?: { questions: number; attempts: number };
 }
@@ -80,6 +80,8 @@ export default function QuizzesPage() {
 
   const [activeQuiz, setActiveQuiz] = React.useState<QuizRecord | null>(null);
   const [answers, setAnswers] = React.useState<Record<string, string>>({});
+  const submissionKey = React.useRef("");
+  const openedFromUrl = React.useRef(false);
   const [results, setResults] = React.useState<{
     score: number;
     totalQuestions: number;
@@ -156,6 +158,7 @@ export default function QuizzesPage() {
     },
     onSuccess: (quiz) => {
       setActiveQuiz(quiz);
+      submissionKey.current = crypto.randomUUID();
       setAnswers({});
       setResults(null);
       queryClient.invalidateQueries({ queryKey: ["quizzes"] });
@@ -170,12 +173,31 @@ export default function QuizzesPage() {
       if (!res.ok) throw new Error("Could not load quiz.");
       const json = (await res.json()) as { data: QuizRecord };
       setActiveQuiz(json.data);
+      submissionKey.current = crypto.randomUUID();
       setAnswers({});
       setResults(null);
     } catch {
       toast.error("Failed to open quiz.");
     }
   };
+
+  React.useEffect(() => {
+    const quizId = new URLSearchParams(window.location.search).get("quiz");
+    if (!quizId || openedFromUrl.current) return;
+    openedFromUrl.current = true;
+    let cancelled = false;
+    fetch(`/api/quizzes/${encodeURIComponent(quizId)}`)
+      .then(async response => {
+        const json = await response.json();
+        if (!response.ok) throw new Error(json.error?.message ?? "Could not load assessment.");
+        if (!cancelled) {
+          setActiveQuiz(json.data);
+          submissionKey.current = crypto.randomUUID();
+          setAnswers({}); setResults(null);
+        }
+      }).catch((error: Error) => toast.error(error.message));
+    return () => { cancelled = true; openedFromUrl.current = false; };
+  }, []);
 
   const submitMutation = useMutation({
     mutationFn: async () => {
@@ -187,7 +209,7 @@ export default function QuizzesPage() {
       const res = await fetch(`/api/quizzes/${activeQuiz.id}/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers: payload }),
+        body: JSON.stringify({ answers: payload, submissionKey: submissionKey.current || (submissionKey.current = crypto.randomUUID()) }),
       });
       const json = (await res.json().catch(() => null)) as {
         success?: boolean;
@@ -386,7 +408,7 @@ export default function QuizzesPage() {
                             const letter = String.fromCharCode(65 + optIdx);
                             const selected = answers[q.id] === opt;
                             const isCorrectOpt =
-                              Boolean(results) && opt === q.correctAnswer;
+                              Boolean(results) && opt === resItem?.correctAnswer;
                             const isWrongSelected =
                               Boolean(results) && selected && !resItem?.isCorrect;
                             return (

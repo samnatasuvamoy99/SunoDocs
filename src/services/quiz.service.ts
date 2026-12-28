@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { createHash } from "node:crypto";
+import { serializable } from "@/repositories/adaptive.repository";
 import { prisma } from "@/lib/db/prisma";
 import { createSarvamChatCompletion } from "@/lib/sarvam/chat";
 import { codeToPrismaLang } from "@/lib/auth/session";
@@ -15,6 +17,7 @@ export const generatedQuizQuestionSchema = z.object({
   correctAnswer: z.string().trim().min(1),
   explanation: z.string().trim().min(5),
   sourcePage: z.number().int().positive().nullable().optional(),
+  conceptId: z.string().nullable().optional(),
 });
 
 export const generatedQuizPayloadSchema = z.object({
@@ -69,6 +72,11 @@ export function parseAndValidateQuizJson(
         q.questionType === "TRUE_FALSE" && q.options.length < 2
           ? ["True", "False"]
           : q.options;
+      if (q.questionType !== "CONCEPTUAL" && (
+        options.length !== (q.questionType === "MCQ" ? 4 : 2) ||
+        new Set(options.map(v => v.toLowerCase())).size !== options.length || !options.includes(q.correctAnswer))) {
+        throw new AppError("INVALID_QUIZ_SCHEMA", "Generated choices or answer key failed validation.", 502);
+      }
       return { ...q, options, sourcePage: validPage };
     }),
   };
@@ -135,6 +143,8 @@ export const quizService = {
       allowedPages.add(p.pageNumber);
     }
 
+    const linkedConcepts = await prisma.concept.findMany({ where: { subject: { userId: params.userId }, sources: { some: { documentId: doc.id } } },
+      select: { id: true, name: true }, take: 80 });
     const requestMessages = [
       {
         role: "system" as const,
@@ -150,7 +160,8 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
       "options": ["Option A", "Option B", "Option C", "Option D"],
       "correctAnswer": "Exact matching string from options for MCQ/TRUE_FALSE",
       "explanation": "Concise grounded explanation",
-      "sourcePage": 1
+      "sourcePage": 1,
+      "conceptId": "matching supplied concept ID or null"
     }
   ]
 }
@@ -168,6 +179,7 @@ Allowed question types: ${params.questionTypes.join(", ")}.
 ${languageInstruction(params.language)}
 
 Document: ${doc.title}
+Concepts to associate where supported: ${JSON.stringify(linkedConcepts)}. Do not force unrelated questions onto a concept. Copy only a matching ID or null.
 
 ${context}`,
       },
@@ -233,6 +245,7 @@ ${context}`,
             correctAnswer: q.correctAnswer,
             explanation: q.explanation,
             sourcePage: q.sourcePage,
+            conceptId: linkedConcepts.find(c => c.id === q.conceptId)?.id ?? null,
           })),
         },
       },
@@ -284,12 +297,20 @@ ${context}`,
     quizId: string;
     userId: string;
     answers: Array<{ questionId: string; selectedAnswer: string }>;
+    submissionKey?: string;
   }) {
     const quiz = await prisma.quiz.findFirst({
       where: { id: params.quizId, userId: params.userId },
       include: { questions: true },
     });
     if (!quiz) throw Errors.notFound("Quiz not found.");
+
+    if (new Set(params.answers.map(a => a.questionId)).size !== params.answers.length ||
+      params.answers.some(a => !quiz.questions.some(q => q.id === a.questionId))) {
+      throw Errors.validation("Submit each question once, using only questions from this quiz.");
+    }
+    const submissionKey = createHash("sha256").update(JSON.stringify([params.userId, quiz.id,
+      params.submissionKey ?? [...params.answers].sort((a, b) => a.questionId.localeCompare(b.questionId))])).digest("hex");
 
     const answerMap = new Map(
       params.answers.map((a) => [a.questionId, a.selectedAnswer.trim()])
@@ -300,7 +321,7 @@ ${context}`,
       const selected = answerMap.get(q.id) ?? "";
       const isCorrect =
         q.questionType === "CONCEPTUAL"
-          ? selected.length >= 8
+          ? selected.toLowerCase() === q.correctAnswer.trim().toLowerCase()
           : selected.toLowerCase() === q.correctAnswer.trim().toLowerCase();
       if (isCorrect) score++;
       return {
@@ -316,11 +337,14 @@ ${context}`,
     const totalQuestions = Math.max(1, quiz.questions.length);
     const percentage = Math.round((score / totalQuestions) * 100);
 
-    const attempt = await prisma.$transaction(async (tx) => {
+    const attempt = await serializable(async (tx) => {
+      const existing = await tx.quizAttempt.findUnique({ where: { submissionKey }, include: { answers: true } });
+      if (existing) return existing;
       const created = await tx.quizAttempt.create({
         data: {
           quizId: quiz.id,
           userId: params.userId,
+          submissionKey,
           score,
           totalQuestions: quiz.questions.length,
           percentage,
@@ -348,6 +372,7 @@ ${context}`,
 
       return created;
     });
+
 
     return {
       attempt,

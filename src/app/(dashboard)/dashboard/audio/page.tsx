@@ -72,6 +72,17 @@ export default function AudioLearningPage() {
   const [genOpen, setGenOpen] = React.useState(false);
   const [title, setTitle] = React.useState("");
   const [text, setText] = React.useState("");
+  React.useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const explanation = new URLSearchParams(window.location.search).get("text");
+      if (explanation) {
+        setText(explanation.slice(0, 2500));
+        setTitle("Concept explanation");
+        setGenOpen(true);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const [deleteTarget, setDeleteTarget] = React.useState<AudioRecord | null>(null);
 
   const { data, isLoading } = useQuery<{ success: true; data: AudioRecord[] }>({

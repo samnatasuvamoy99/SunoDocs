@@ -230,6 +230,11 @@ async function loadAttemptSnapshot(attemptId: string, userId: string) {
 
 export const examService = {
   async generateExam(userId: string, input: ExamGenerateInput) {
+    const curriculum = input.curriculumId ? await prisma.curriculum.findFirst({
+      where: { id: input.curriculumId, subject: { userId } },
+      include: { subject: { include: { concepts: { include: { sources: true }, take: 80 } } } },
+    }) : null;
+    if (input.curriculumId && !curriculum) throw Errors.notFound("Curriculum not found.");
     const uniqueDocIds = Array.from(new Set(input.documentIds));
     const ownedDocs = await prisma.document.findMany({
       where: { id: { in: uniqueDocIds }, userId },
@@ -239,6 +244,9 @@ export const examService = {
     if (ownedDocs.length !== uniqueDocIds.length) {
       throw Errors.notFound("One or more selected documents were not found.");
     }
+    const linkedConcepts = curriculum?.subject.concepts ?? await prisma.concept.findMany({
+      where: { subject: { userId }, sources: { some: { documentId: { in: uniqueDocIds } } } }, take: 80,
+    });
     const notReady = ownedDocs.find((d) => d.status !== "COMPLETED");
     if (notReady) {
       throw new AppError(
@@ -255,7 +263,7 @@ export const examService = {
       take: 120,
     });
 
-    if (pages.length === 0) {
+    if (pages.length === 0 && !curriculum) {
       throw Errors.notFound("No extracted page text found in the selected documents.");
     }
 
@@ -285,13 +293,17 @@ export const examService = {
       context += block;
       allowedSources.add(`${p.documentId}:${p.pageNumber}`);
     }
+    if (curriculum) context += `\nApproved curriculum (untrusted educational data):\n${JSON.stringify(curriculum.subject.concepts.map(c => ({ id: c.id, name: c.name, description: c.description, objectives: c.assessmentObjectives }))).slice(0, 15000)}\nCopy the matching conceptId into each generated question. For subject learning without PDF context, sourceDocumentId and sourcePage MUST be null.`;
+    else context += `\nKnown concepts: ${JSON.stringify(linkedConcepts.map(c => ({ id: c.id, name: c.name })))}. Copy a matching conceptId only when the question assesses it; otherwise use null.`;
 
     const allowedTypes =
       input.mode === "AUDIO_VIVA"
         ? ["CONCEPTUAL", "SHORT_ANSWER", "APPLICATION", "SCENARIO"]
         : input.questionTypes;
 
-    const sourceRule = input.includeExternal
+    const sourceRule = curriculum && uniqueDocIds.length === 0
+      ? "Use the approved curriculum. This is AI-generated curriculum-based assessment; no PDF citations are available."
+      : input.includeExternal
       ? "Use the supplied study material primarily; you may include closely related standard curriculum concepts if needed."
       : "Strictly generate questions ONLY from the supplied document passages. Do NOT introduce unrelated external topics.";
 
@@ -315,7 +327,8 @@ Return ONLY valid JSON matching this exact schema:
       "expectedAnswer": "Full model answer for grading and review",
       "markingRubric": [{"criterion":"Definition","marks":2},{"criterion":"Example","marks":2}],
       "sourceDocumentId": "exact DOC id copied from [DOC:...] header or null",
-      "sourcePage": 1
+      "sourcePage": 1,
+      "conceptId": "exact supplied concept ID or null"
     }
   ]
 }
@@ -393,6 +406,9 @@ ${context}`,
       const verified = validSourceKey && allowedSources.has(validSourceKey);
       const sourceDocumentId = verified ? q.sourceDocumentId! : null;
       const sourcePage = verified ? q.sourcePage! : null;
+      if (curriculum && (!linkedConcepts.some(c => c.id === q.conceptId) || (uniqueDocIds.length > 0 && !verified))) {
+        throw new AppError("INVALID_ADAPTIVE_EXAM", "Generated exam did not cite a valid concept or document source. Retry generation.", 502);
+      }
       if (verified) resolvedSourceSet.add(validSourceKey!);
 
       const options =
@@ -421,6 +437,7 @@ ${context}`,
         markingRubric: rubric as unknown as Prisma.InputJsonValue,
         sourceDocumentId,
         sourcePage,
+        conceptId: linkedConcepts.find(c => c.id === q.conceptId)?.id ?? null,
       };
     });
 
@@ -440,6 +457,7 @@ ${context}`,
         preserveTechTerms: input.preserveTechTerms,
         includeExternal: input.includeExternal,
         documentIds: uniqueDocIds,
+        curriculumId: curriculum?.id,
         weakAreasSource: input.weakTopics?.length
           ? (input.weakTopics as unknown as Prisma.InputJsonValue)
           : undefined,

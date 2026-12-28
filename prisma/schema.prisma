@@ -198,8 +198,193 @@ model User {
   researchSessions ResearchSession[]
   savedResearch   SavedResearch[]
   researchBookmarks ResearchBookmark[]
+  learningSubjects LearningSubject[]
+  learningProfile UserLearningProfile?
+  conceptMastery UserConceptMastery[]
+  learningEvents LearningEvent[]
+  studyTasks StudyTask[]
 
   @@index([email])
+}
+
+// Adaptive learning: curricula and concepts are private to their owner. No PDF
+// is required; historical mastery survives document/source deletion.
+model LearningSubject {
+  id String @id @default(cuid())
+  userId String
+  name String
+  canonicalName String
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  curricula Curriculum[]
+  concepts Concept[]
+  tasks StudyTask[]
+  activeProfiles UserLearningProfile[]
+  @@unique([userId, canonicalName])
+}
+
+model UserLearningProfile {
+  userId String @id
+  activeSubjectId String?
+  mode String @default("SUBJECT")
+  level String @default("NOT_SURE")
+  goals String @default("")
+  dailyMinutes Int @default(30)
+  language String @default("en-IN")
+  examDate DateTime?
+  activities String[] @default(["LEARN", "QUIZ", "REVISION"])
+  updatedAt DateTime @updatedAt
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeSubject LearningSubject? @relation(fields: [activeSubjectId], references: [id], onDelete: SetNull)
+}
+
+model Curriculum {
+  id String @id @default(cuid())
+  subjectId String
+  version Int
+  cacheKey String @unique
+  language String
+  mode String
+  modules Json
+  modelUsed String?
+  generationMs Int?
+  createdAt DateTime @default(now())
+  subject LearningSubject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  quizzes Quiz[]
+  exams Exam[]
+  @@unique([subjectId, version])
+}
+
+model Concept {
+  id String @id @default(cuid())
+  subjectId String
+  canonicalName String
+  name String
+  description String @db.Text
+  objectives String[]
+  assessmentObjectives String[]
+  aliases Json @default("{}")
+  module String
+  difficulty QuizDifficulty @default(EASY)
+  estimatedMinutes Int @default(15)
+  createdAt DateTime @default(now())
+  subject LearningSubject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  sources ConceptSource[]
+  prerequisites ConceptRelationship[] @relation("DependentConcept")
+  dependents ConceptRelationship[] @relation("PrerequisiteConcept")
+  mastery UserConceptMastery[]
+  events LearningEvent[]
+  tasks StudyTask[]
+  quizQuestions QuizQuestion[]
+  examQuestions ExamQuestion[]
+  @@unique([subjectId, canonicalName])
+}
+
+model ConceptRelationship {
+  id String @id @default(cuid())
+  conceptId String
+  prerequisiteId String
+  kind String @default("PREREQUISITE")
+  concept Concept @relation("DependentConcept", fields: [conceptId], references: [id], onDelete: Cascade)
+  prerequisite Concept @relation("PrerequisiteConcept", fields: [prerequisiteId], references: [id], onDelete: Cascade)
+  @@unique([conceptId, prerequisiteId, kind])
+  @@index([prerequisiteId])
+}
+
+model ConceptSource {
+  id String @id @default(cuid())
+  conceptId String
+  key String
+  type String
+  documentId String?
+  chunkId String?
+  visualElementId String?
+  pageNumber Int?
+  url String?
+  title String
+  excerpt String @db.Text
+  retrievedAt DateTime @default(now())
+  concept Concept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+  document Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunk DocumentChunk? @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  visualElement DocumentVisualElement? @relation(fields: [visualElementId], references: [id], onDelete: Cascade)
+  @@unique([conceptId, key])
+  @@index([documentId, pageNumber])
+  @@index([chunkId])
+  @@index([visualElementId])
+}
+
+model UserConceptMastery {
+  id String @id @default(cuid())
+  userId String
+  conceptId String
+  masteryProbability Float @default(0.2)
+  assessedAttempts Int @default(0)
+  correctAttempts Int @default(0)
+  lastAssessedAt DateTime?
+  lastUpdatedAt DateTime @updatedAt
+  masteryModelVersion String @default("bkt-v1")
+  recentResults Json @default("[]")
+  evidenceQuality String @default("INSUFFICIENT")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concept Concept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+  history MasteryHistory[]
+  @@unique([userId, conceptId])
+  @@index([userId, lastAssessedAt])
+}
+
+model LearningEvent {
+  id String @id @default(cuid())
+  userId String
+  conceptId String?
+  idempotencyKey String @unique
+  type String
+  activityId String
+  evidence Json
+  status String @default("PENDING")
+  attempts Int @default(0)
+  lastError String?
+  nextAttemptAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  processedAt DateTime?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concept Concept? @relation(fields: [conceptId], references: [id], onDelete: SetNull)
+  history MasteryHistory?
+  @@index([status, nextAttemptAt])
+  @@index([userId, createdAt])
+}
+
+model MasteryHistory {
+  id String @id @default(cuid())
+  masteryId String
+  eventId String @unique
+  previousProbability Float
+  updatedProbability Float
+  modelVersion String
+  createdAt DateTime @default(now())
+  mastery UserConceptMastery @relation(fields: [masteryId], references: [id], onDelete: Cascade)
+  event LearningEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  @@index([masteryId, createdAt])
+}
+
+model StudyTask {
+  id String @id @default(cuid())
+  userId String
+  subjectId String
+  conceptId String?
+  day DateTime @db.Date
+  activity String
+  minutes Int
+  reason String
+  factors Json
+  status String @default("PENDING")
+  href String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject LearningSubject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  concept Concept? @relation(fields: [conceptId], references: [id], onDelete: SetNull)
+  @@index([userId, subjectId, day])
 }
 
 model Session {
@@ -293,6 +478,8 @@ model Document {
   flashcards      Flashcard[]
   readingProgress ReadingProgress[]
 
+  conceptSources ConceptSource[]
+
   @@index([userId, createdAt(sort: Desc)])
   @@index([userId, status])
   @@index([userId, fileHash])
@@ -339,6 +526,7 @@ model DocumentChunk {
   document Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
   page     DocumentPage? @relation(fields: [pageId], references: [id], onDelete: SetNull)
   visualElements DocumentVisualElement[]
+  conceptSources ConceptSource[]
 
   @@unique([documentId, chunkIndex])
   @@index([documentId, pageNumber])
@@ -366,6 +554,7 @@ model DocumentVisualElement {
   document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
   page DocumentPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
   associatedChunk DocumentChunk? @relation(fields: [associatedChunkId], references: [id], onDelete: SetNull)
+  conceptSources ConceptSource[]
 
   @@unique([documentId, pageNumber, ordinal])
   @@index([documentId, pageNumber])
@@ -507,7 +696,9 @@ model AudioAsset {
 model Quiz {
   id            String            @id @default(cuid())
   userId        String
-  documentId    String
+  documentId    String?
+  curriculumId  String?
+  purpose       String            @default("PRACTICE")
   title         String
   difficulty    QuizDifficulty    @default(MEDIUM)
   language      SupportedLanguage @default(EN_IN)
@@ -518,12 +709,14 @@ model Quiz {
   updatedAt     DateTime          @updatedAt
 
   user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  document  Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document  Document?      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  curriculum Curriculum?  @relation(fields: [curriculumId], references: [id], onDelete: SetNull)
   questions QuizQuestion[]
   attempts  QuizAttempt[]
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([documentId])
+  @@index([curriculumId])
 }
 
 model QuizQuestion {
@@ -536,13 +729,17 @@ model QuizQuestion {
   correctAnswer String           @db.Text
   explanation   String           @db.Text
   sourcePage    Int?
+  conceptId     String?
+  provenance    Json?
   createdAt     DateTime         @default(now())
 
   quiz    Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
   answers QuizAnswer[]
+  concept Concept? @relation(fields: [conceptId], references: [id], onDelete: SetNull)
 
   @@unique([quizId, orderIndex])
   @@index([quizId])
+  @@index([conceptId])
 }
 
 model QuizAttempt {
@@ -554,6 +751,7 @@ model QuizAttempt {
   percentage     Float     @default(0)
   startedAt      DateTime  @default(now())
   completedAt    DateTime?
+  submissionKey  String?   @unique
 
   quiz    Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
   user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -684,6 +882,7 @@ model Exam {
   preserveTechTerms Boolean           @default(true)
   includeExternal   Boolean           @default(false)
   documentIds       String[]          @default([])
+  curriculumId      String?
   weakAreasSource   Json?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
@@ -692,6 +891,7 @@ model Exam {
   questions ExamQuestion[]
   attempts  ExamAttempt[]
   sources   ExamSource[]
+  curriculum Curriculum? @relation(fields: [curriculumId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt(sort: Desc)])
 }
@@ -713,11 +913,14 @@ model ExamQuestion {
   sourceDocumentId String?
   sourcePage       Int?
   sourceChunkId    String?
+  conceptId        String?
   createdAt        DateTime         @default(now())
 
   exam        Exam             @relation(fields: [examId], references: [id], onDelete: Cascade)
   answers     ExamAnswer[]
   evaluations ExamEvaluation[]
+  concept Concept? @relation(fields: [conceptId], references: [id], onDelete: SetNull)
+  @@index([conceptId])
 
   @@unique([examId, orderIndex])
   @@index([examId])

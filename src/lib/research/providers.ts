@@ -30,7 +30,7 @@ export interface ResearchLLMProvider {
     temperature?: number;
     maxTokens?: number;
     jsonMode?: boolean;
-  }): Promise<{ content: string; model: string; provider: string }>;
+  }): Promise<{ content: string; model: string; provider: string; usage?: { promptTokens: number; completionTokens: number; totalTokens: number } }>;
 }
 
 function cleanEnv(name: string): string {
@@ -268,7 +268,7 @@ export class SarvamResearchProvider implements ResearchLLMProvider {
       reasoningEffort: "none",
       responseFormat: params.jsonMode ? { type: "json_object" } : undefined,
     });
-    return { content: res.content, model: res.model, provider: this.name };
+      return { content: res.content, model: res.model, provider: this.name, usage: res.usage };
   }
 }
 
@@ -294,6 +294,7 @@ export class GeminiResearchProvider implements ResearchLLMProvider {
 
     const result = await callGeminiWithFallback<{
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
     }>({
       timeoutMs: 40_000,
       body: {
@@ -319,7 +320,9 @@ export class GeminiResearchProvider implements ResearchLLMProvider {
         502
       );
     }
-    return { content: text, model: result.modelUsed, provider: this.name };
+      const usage = result.data.usageMetadata;
+      return { content: text, model: result.modelUsed, provider: this.name,
+        usage: usage ? { promptTokens: usage.promptTokenCount ?? 0, completionTokens: usage.candidatesTokenCount ?? 0, totalTokens: usage.totalTokenCount ?? 0 } : undefined };
   }
 }
 

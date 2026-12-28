@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
+  BrainCircuit,
   Bell,
   Bookmark,
   BookOpen,
@@ -55,6 +56,7 @@ interface NavItem {
     | "aiChat"
     | "bookmarks"
     | "analytics"
+    | "adaptiveLearning"
     | "settings";
   href: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -64,6 +66,7 @@ interface NavItem {
 
 const SIDEBAR_ITEMS: NavItem[] = [
   { labelKey: "dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { labelKey: "adaptiveLearning", href: "/dashboard/adaptive-learning", icon: BrainCircuit, matchPrefix: "/dashboard/adaptive-learning" },
   {
     labelKey: "library",
     href: "/dashboard/library",

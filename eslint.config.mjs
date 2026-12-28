@@ -5,7 +5,7 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  { files: ["scripts/**/*.cjs", "tests/integration/**/*.cjs"], rules: { "@typescript-eslint/no-require-imports": "off" } },
+  { files: ["scripts/**/*.cjs", "tests/integration/**/*.cjs", "tests/adaptive/**/*.cjs"], rules: { "@typescript-eslint/no-require-imports": "off" } },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

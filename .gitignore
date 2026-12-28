@@ -48,3 +48,4 @@ next-env.d.ts
 /docs/*
 !/docs/MULTIMODAL_RAG.md
 !/docs/PERFORMANCE.md
+!/docs/ADAPTIVE_LEARNING.md

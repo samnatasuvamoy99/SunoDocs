@@ -1,4 +1,6 @@
 import { requireApiSession } from "@/lib/auth/session";
+import { after } from "next/server";
+import { refreshLearningEvidence } from "@/services/learning-events.service";
 import { apiSuccess, handleApiError } from "@/lib/errors/api-response";
 import { submitExamSchema } from "@/lib/validation/exam-schemas";
 import { examService } from "@/services/exam.service";
@@ -19,6 +21,7 @@ export async function POST(
       user.id,
       parsed.idempotencyKey
     );
+    after(() => refreshLearningEvidence(user.id));
     return apiSuccess(result);
   } catch (error) {
     return handleApiError(error);

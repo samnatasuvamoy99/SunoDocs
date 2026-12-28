@@ -253,6 +253,15 @@ export const documentRepository = {
       });
       if (!doc) return null;
 
+      // Remove live PDF references from adaptive assessments while retaining
+      // scored learning history and its concept association.
+      await tx.quizQuestion.updateMany({ where: { quiz: { userId }, provenance: { path: ["documentId"], equals: doc.id } },
+        data: { sourcePage: null, provenance: { type: "DOCUMENT_REMOVED" } } });
+      await tx.examQuestion.updateMany({ where: { exam: { userId }, sourceDocumentId: doc.id },
+        data: { sourceDocumentId: null, sourcePage: null, sourceChunkId: null } });
+      await tx.studyTask.updateMany({ where: { userId, href: { startsWith: `/dashboard/reader/${doc.id}` } },
+        data: { href: "/dashboard/adaptive-learning" } });
+
       await tx.document.delete({ where: { id: doc.id } });
 
       const user = await tx.user.findUnique({

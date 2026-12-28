@@ -11,7 +11,10 @@
     "test": "node --test tests/unit/*.test.mjs",
     "test:integration": "node --env-file=.env --require ./scripts/register-ts.cjs --test tests/integration/*.test.cjs",
     "worker:visuals": "node --env-file=.env scripts/visual-worker.cjs",
-    "worker:visuals:once": "node --env-file=.env scripts/visual-worker.cjs --once"
+    "worker:visuals:once": "node --env-file=.env scripts/visual-worker.cjs --once",
+    "worker:learning": "node --env-file=.env scripts/learning-worker.cjs",
+    "worker:learning:once": "node --env-file=.env scripts/learning-worker.cjs --once",
+    "test:adaptive:integration": "node --env-file=.env scripts/test-adaptive-integration.cjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.29",

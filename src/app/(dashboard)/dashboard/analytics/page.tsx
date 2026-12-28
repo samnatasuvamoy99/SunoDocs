@@ -27,6 +27,7 @@ type RangeKey = "7D" | "30D" | "3M" | "1Y";
 const DONUT_COLORS = ["#178F78", "#4656C8", "#E9864A", "#94A3B8"];
 
 interface FullAnalytics {
+  knowledge?: { total: number; assessed: number; sufficientEvidence: number; unassessed: number; estimate: number | null; weak: number; strong: number } | null;
   range: RangeKey;
   overview: {
     totalDocuments: number;
@@ -412,6 +413,10 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
+      {full?.knowledge && <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-5">
+        <div><h2 className="font-semibold">Adaptive knowledge profile</h2><p className="mt-1 text-sm text-muted">{full.knowledge.estimate === null ? "Not assessed" : `${Math.round(full.knowledge.estimate * 100)}% model-estimated mastery`} · {full.knowledge.sufficientEvidence}/{full.knowledge.total} concepts with sufficient evidence · {full.knowledge.unassessed} unassessed · {full.knowledge.weak} need practice</p><p className="mt-1 text-xs text-muted">Across PDF and subject learning. Unknown concepts are not scored as zero.</p></div>
+        <Link href="/dashboard/adaptive-learning" className="text-sm font-medium text-primary underline">Open Adaptive Learning</Link>
+      </section>}
       {/* 4 Top KPIs */}
       {loadingFull ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

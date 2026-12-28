@@ -1,17 +1,20 @@
 import { z } from "zod";
+import { after } from "next/server";
+import { refreshLearningEvidence } from "@/services/learning-events.service";
 import { requireApiSession } from "@/lib/auth/session";
 import { apiSuccess, handleApiError } from "@/lib/errors/api-response";
 import { quizService } from "@/services/quiz.service";
 
 const submitSchema = z.object({
+  submissionKey: z.string().uuid().optional(),
   answers: z
     .array(
       z.object({
         questionId: z.string().min(1),
-        selectedAnswer: z.string(),
+        selectedAnswer: z.string().max(10000),
       })
     )
-    .min(1),
+    .min(1).max(25),
 });
 
 export async function POST(
@@ -28,7 +31,9 @@ export async function POST(
       quizId,
       userId: user.id,
       answers: parsed.answers,
+      submissionKey: parsed.submissionKey,
     });
+    after(() => refreshLearningEvidence(user.id));
     return apiSuccess(result, 201);
   } catch (error) {
     return handleApiError(error);

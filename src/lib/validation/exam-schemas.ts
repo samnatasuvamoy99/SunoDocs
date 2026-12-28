@@ -29,7 +29,8 @@ export const visitStatusSchema = z.enum([
 export const examGenerateSchema = z.object({
   title: z.string().trim().min(2).max(140).optional(),
   subject: z.string().trim().min(1).max(80).default("General"),
-  documentIds: z.array(z.string().min(1)).min(1, "Select at least one document."),
+  documentIds: z.array(z.string().min(1)).max(10).default([]),
+  curriculumId: z.string().min(1).optional(),
   chapterTopic: z.string().trim().max(160).optional(),
   mode: examModeSchema.default("WRITTEN"),
   difficulty: examDifficultySchema.default("MEDIUM"),
@@ -45,7 +46,7 @@ export const examGenerateSchema = z.object({
   preserveTechTerms: z.boolean().default(true),
   includeExternal: z.boolean().default(false),
   weakTopics: z.array(z.string().trim().min(1)).max(8).optional(),
-});
+}).refine(v => v.documentIds.length > 0 || Boolean(v.curriculumId), { message: "Select documents or an approved curriculum.", path: ["documentIds"] });
 
 export const rubricItemSchema = z.object({
   criterion: z.string().trim().min(1).max(120),
@@ -65,6 +66,7 @@ export const generatedExamQuestionSchema = z.object({
   markingRubric: z.array(rubricItemSchema).default([]),
   sourceDocumentId: z.string().nullable().optional(),
   sourcePage: z.number().int().positive().nullable().optional(),
+  conceptId: z.string().nullable().optional(),
 });
 
 export const generatedExamPayloadSchema = z.object({
