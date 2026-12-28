@@ -193,12 +193,12 @@ export function DashboardShell({
     if (signingOut) return;
     setSigningOut(true);
     try {
-      await signOut();
+      const result = await signOut();
+      if (result.error) throw new Error(result.error.message || "Could not sign out. Please try again.");
       toast.success("Signed out safely.");
-      router.push("/login");
-      router.refresh();
-    } catch {
-      toast.error("Could not sign out. Please try again.");
+      window.location.replace("/login");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not sign out. Please try again.");
       setSigningOut(false);
     }
   };

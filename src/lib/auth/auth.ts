@@ -3,6 +3,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
 import { prisma } from "@/lib/db/prisma";
 import type { PrismaLanguageCode } from "@/types";
+import { authOrigins } from "./origins";
 
 const ALLOWED_PRISMA_LANGS = new Set<string>(["EN_IN", "BN_IN", "HI_IN"]);
 
@@ -15,35 +16,12 @@ function normalizePreferredLanguage(value: unknown): PrismaLanguageCode {
   return "EN_IN";
 }
 
-const appUrl = (process.env.APP_URL ?? "http://localhost:3000").replace(
-  /\/+$/,
-  ""
-);
-
-const extraTrustedOrigins = (process.env.TRUSTED_ORIGINS ?? "")
-  .split(",")
-  .map((o) => o.trim().replace(/\/+$/, ""))
-  .filter(Boolean);
-
-// When running locally over HTTP (dev or LAN demo), also trust private Wi-Fi/LAN IPv4 origins
-// so phones on the same network can sign in without Better Auth CSRF rejections.
-// HTTPS production stays strictly locked to APP_URL + TRUSTED_ORIGINS.
-const localLanOrigins = appUrl.startsWith("https://")
-  ? []
-  : [
-      "http://localhost:*",
-      "http://127.0.0.1:*",
-      "http://192.168.*.*:*",
-      "http://10.*.*.*:*",
-      "http://172.*.*.*:*",
-    ];
+const { appUrl, trustedOrigins, secureCookies } = authOrigins(process.env);
 
 export const auth = betterAuth({
   secret: process.env.AUTH_SECRET,
   baseURL: appUrl,
-  trustedOrigins: Array.from(
-    new Set([appUrl, ...extraTrustedOrigins, ...localLanOrigins])
-  ),
+  trustedOrigins,
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
@@ -89,8 +67,7 @@ export const auth = betterAuth({
   },
   advanced: {
     database: { joins: true },
-    useSecureCookies:
-      process.env.NODE_ENV === "production" && appUrl.startsWith("https://"),
+    useSecureCookies: secureCookies,
   },
   plugins: [nextCookies()],
 });
