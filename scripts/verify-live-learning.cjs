@@ -35,7 +35,14 @@ async function makePdf() {
   for (let i = 0; i < 6; i++) {
     const page = pdf.addPage([595, 842]);
     page.drawText(titles[i], { x: 40, y: 780, size: 20, font });
-    lines[i].forEach((text, n) => page.drawText(text, { x: 40, y: 730 - n * 28, size: 12, font }));
+    (i === 2 ? lines[i].slice(0,1) : lines[i]).forEach((text, n) => page.drawText(text, { x: 40, y: 730 - n * 28, size: 12, font }));
+    if (i === 2) {
+      const values=[20,30,40,50,60,60,60];
+      for(let row=0;row<=8;row++) page.drawLine({start:{x:100,y:650-row*32},end:{x:460,y:650-row*32},thickness:1});
+      for(const x of [100,280,460]) page.drawLine({start:{x,y:394},end:{x,y:650},thickness:1});
+      page.drawText('Time (s)',{x:115,y:628,size:13,font}); page.drawText('Temperature (C)',{x:295,y:628,size:13,font});
+      values.forEach((v,row)=>{page.drawText(String(row*10),{x:115,y:596-row*32,size:13,font});page.drawText(String(v),{x:295,y:596-row*32,size:13,font});});
+    }
     if (i === 1) {
       const line = (x1,y1,x2,y2) => page.drawLine({ start: { x:x1,y:y1 }, end: { x:x2,y:y2 }, thickness:2 });
       line(100,500,100,600); line(100,600,240,600); line(240,600,270,625); line(290,600,450,600); line(450,600,450,500); line(450,500,100,500);
@@ -72,11 +79,12 @@ async function makePdf() {
       }
       throw new Error('Extraction did not finish within verification window');
     });
-    await check('real Gemini visual processing', async () => { for(let i=0;i<3;i++) await processNextVisualPage(docId,userId); const count=await prisma.documentVisualElement.count({where:{documentId:docId}}); if(!count) throw new Error('No visual evidence extracted'); return {visualElements:count}; });
-    for (const [question,page,expected] of [['What is the temperature at 30 seconds in the table on page 3?',3,/50/],['Explain the open switch circuit on page 2. What current flows?',2,/(0\s*A|zero|no current)/i]]) await check('grounded answer page '+page,async()=>{
+    await check('real Gemini visual processing', async () => { for(let i=0;i<6;i++) { await processNextVisualPage(docId,userId); if(await prisma.documentPage.count({where:{documentId:docId,pageNumber:{in:[2,3]},visualStatus:'COMPLETED'}})===2) break; } const count=await prisma.documentVisualElement.count({where:{documentId:docId}}); if(!count) throw new Error('No visual evidence extracted'); return {visualElements:count,pages:await prisma.documentPage.findMany({where:{documentId:docId},select:{pageNumber:true,visualStatus:true,visualError:true}}),elements:await prisma.documentVisualElement.findMany({where:{documentId:docId},select:{pageNumber:true,type:true,modelUsed:true,processingMetadata:true}})}; });
+    for (const [question,page,expected] of [['What is the temperature at 30 seconds in the table on page 3?',3,/50/],['Explain the open switch circuit on page 2. What current flows?',2,/(0\s*A|zero|no\s+(?:steady\s+)?current)/i]]) await check('grounded answer page '+page,async()=>{
       const answer=await api('/api/chat',{documentId:docId,question,language:'en-IN'});
       if(!answer.sources.some(s=>s.documentId===docId && s.pageNumber===page) || !expected.test(answer.message.content)) throw new Error('Expected answer or page citation missing: '+JSON.stringify({answer:answer.message.content,sources:answer.sources}));
-      return {answer:answer.message.content,citedPages:answer.sources.map(s=>s.pageNumber)};
+      if(page===2 && !answer.sources.some(s=>s.visualElementId && s.boundingBox)) throw new Error('Circuit answer did not include visual-card metadata');
+      return {answer:answer.message.content,citedPages:answer.sources.map(s=>s.pageNumber),visualCards:answer.sources.filter(s=>s.visualElementId && s.boundingBox).length};
     });
     if (!process.argv.includes('--pdf-only')) await check('live document curriculum and diagnostic generation', async()=>{
       const subject=await api('/api/adaptive-learning/onboarding',{subject:'Verification Physics',mode:'DOCUMENT',documentIds:[docId],goals:'Understand circuits, Ohm law and temperature measurements',dailyMinutes:30,language:'en-IN'});

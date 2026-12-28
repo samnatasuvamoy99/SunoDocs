@@ -113,7 +113,7 @@ export async function processNextVisualPage(documentId: string, userId: string, 
         }
       }
       await tx.documentPage.update({ where: { id: page.id }, data: { visualStatus: "COMPLETED", visualProcessedAt: new Date(), visualError: null } });
-    });
+    }, { timeout: 30000, maxWait: 10000 });
   } catch (error) {
     await prisma.documentPage.updateMany({ where: { id: page.id, visualStatus: "PROCESSING", visualAttempts: page.visualAttempts + 1 }, data: {
       visualStatus: "FAILED",
