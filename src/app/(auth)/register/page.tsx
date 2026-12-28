@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, ArrowRight, Eye, EyeOff } from "lucide-react";
@@ -15,7 +14,6 @@ import { Select } from "@/components/ui/select";
 import { Card } from "@/components/ui/card";
 
 export default function RegisterPage() {
-  const router = useRouter();
   const [showPassword, setShowPassword] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
 
@@ -63,8 +61,8 @@ export default function RegisterPage() {
       }
 
       toast.success("Account created! Welcome to SunoDocs.");
-      router.push("/dashboard");
-      router.refresh();
+      // Cross the authentication boundary with a fresh server session check.
+      window.location.assign(new URL("/dashboard", window.location.origin).href);
     } catch {
       setServerError(
         "Unable to reach the server. Please check your connection and try again."

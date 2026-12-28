@@ -18,13 +18,13 @@ export function proxy(request: NextRequest) {
     }
   }
 
-  if ((pathname === "/login" || pathname === "/register") && sessionCookie) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
-  }
+  // Cookie presence does not establish a valid session. Auth pages must remain
+  // reachable when an expired, revoked, or pre-deployment cookie is present;
+  // otherwise the verified dashboard guard redirects straight back here forever.
 
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/login", "/register"],
+  matcher: ["/dashboard/:path*"],
 };

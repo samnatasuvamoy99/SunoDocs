@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, ArrowRight, Eye, EyeOff } from "lucide-react";
@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 
 function getSafeNext(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/dashboard";
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\") || /[\u0000-\u001f\u007f]/.test(raw)) return "/dashboard";
   if (raw.startsWith("/login") || raw.startsWith("/register")) {
     return "/dashboard";
   }
@@ -21,7 +21,6 @@ function getSafeNext(raw: string | null): string {
 }
 
 function LoginFormInner() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = getSafeNext(searchParams.get("next"));
   const [showPassword, setShowPassword] = React.useState(false);
@@ -58,8 +57,8 @@ function LoginFormInner() {
       }
 
       toast.success("Welcome back to SunoDocs!");
-      router.push(nextPath);
-      router.refresh();
+      // A new document must observe the newly issued session, not a prefetched redirect.
+      window.location.assign(new URL(nextPath, window.location.origin).href);
     } catch {
       setServerError(
         "Unable to reach the server. Please check your connection and try again."
