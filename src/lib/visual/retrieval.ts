@@ -10,11 +10,13 @@ export async function retrieveVisualEvidence(params: {
   query: string;
   topK?: number;
   queryEmbedding?: Promise<QueryEmbedding | null>;
+  pageNumbers?: number[];
 }): Promise<VisualCandidate[]> {
   if (!params.documentIds.length) return [];
   const topK = params.topK ?? 4;
   const limit = Math.max(topK * 3, 12);
-  const pages = explicitPageNumbers(params.query).slice(0, 5);
+  const explicit = explicitPageNumbers(params.query);
+  const pages = (explicit.length ? explicit : params.pageNumbers ?? []).slice(0, 5);
   const pageFilter = pages.length ? Prisma.sql`AND v."pageNumber" = ANY(${pages}::int[])` : Prisma.empty;
   const common = Prisma.sql`
     FROM "DocumentVisualElement" v

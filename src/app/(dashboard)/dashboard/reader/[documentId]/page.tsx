@@ -406,6 +406,7 @@ export default function ReaderWorkspacePage() {
           <StudyChatPanel
             key={doc.id}
             documentId={doc.id}
+            currentPage={currentPage}
             disabled={!isChatEnabled}
             disabledReason={
               doc.status === "FAILED"

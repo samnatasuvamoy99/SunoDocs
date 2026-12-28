@@ -12,6 +12,7 @@ const bodySchema = z.object({
   conversationId: z.string().min(1).optional(),
   question: z.string().trim().min(2).max(2000),
   language: z.enum(["en-IN", "bn-IN", "hi-IN"]).default("en-IN"),
+  currentPage: z.number().int().positive().max(100000).optional(),
 });
 
 export async function POST(request: Request) {
@@ -31,6 +32,7 @@ export async function POST(request: Request) {
       conversationId: parsed.conversationId,
       question: parsed.question,
       language: parsed.language,
+      currentPage: parsed.currentPage,
     });
 
     const response = apiSuccess(result);

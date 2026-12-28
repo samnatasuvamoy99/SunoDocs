@@ -44,6 +44,7 @@ interface ConversationSummary {
 }
 
 interface StudyChatPanelProps {
+  currentPage?: number;
   documentId: string;
   documentIds?: string[];
   disabled?: boolean;
@@ -54,6 +55,7 @@ interface StudyChatPanelProps {
 }
 
 export function StudyChatPanel({
+  currentPage,
   documentId,
   documentIds,
   disabled = false,
@@ -142,6 +144,7 @@ export function StudyChatPanel({
           ...(activeConversationId ? { conversationId: activeConversationId } : {}),
           question,
           language,
+          ...(currentPage ? { currentPage } : {}),
         }),
       });
       const json = (await res.json().catch(() => null)) as {

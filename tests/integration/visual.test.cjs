@@ -117,3 +117,27 @@ test('concurrent workers do not duplicate vision processing', async () => {
   assert.equal(calls, 1);
   assert.equal(await prisma.documentVisualElement.count({ where: { documentId: doc.id } }), 1);
 });
+
+test('Reader important-points requests use page text despite legacy visuals or malformed AI formatting', async t => {
+  const studyChat = require('../../src/lib/gemini/study-chat.ts');
+  const fixture = await prisma.document.create({ data: { userId: owner.id, title: 'Original text-summary fixture', originalFilename: 'notes.pdf', cloudinaryPublicId: randomUUID(), fileSizeBytes: 100, pageCount: 5, status: 'COMPLETED' } });
+  try {
+    const p = await prisma.documentPage.create({ data: { documentId: fixture.id, pageNumber: 5, content: 'RAG retrieves document passages. Transformers use attention.', visualStatus: 'FAILED' } });
+    const c = await prisma.documentChunk.create({ data: { documentId: fixture.id, pageId: p.id, pageNumber: 5, chunkIndex: 0, content: p.content } });
+    await prisma.documentVisualElement.create({ data: { documentId: fixture.id, pageId: p.id, pageNumber: 5, ordinal: 0, type: 'DIAGRAM', boundingBox: { x: 0, y: 0, width: 500, height: 500 }, description: 'RAG pipeline illustration', modelUsed: 'legacy', processingMetadata: {} } });
+    t.mock.method(global, 'fetch', async () => { throw new Error('Text summaries must not call vision or embeddings when page context exists'); });
+    let malformed = false;
+    t.mock.method(studyChat, 'createStudyChatCompletion', async request => {
+      assert.match(request.messages.at(-1).content, /Page 5/);
+      return { content: malformed ? '{"answer":' : JSON.stringify({ answer: 'RAG retrieves passages; transformers use attention.', citedChunkIds: [c.id], circuitConclusions: 'invalid' }), model: 'mock' };
+    });
+    for (const bad of [false, true]) {
+      malformed = bad;
+      const answer = await chatService.askDocument({ userId: owner.id, documentId: fixture.id, question: 'Give me important points', currentPage: 5, language: 'en-IN' });
+      assert.match(answer.message.content, /RAG/);
+      assert.doesNotMatch(answer.message.content, /not enough verified visual/);
+      assert.ok(answer.sources.length > 0);
+      assert.ok(answer.sources.every(source => source.documentId === fixture.id && source.pageNumber === 5));
+    }
+  } finally { await prisma.document.delete({ where: { id: fixture.id } }); }
+});
