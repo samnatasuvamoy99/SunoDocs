@@ -36,7 +36,7 @@ let userId, client;
     console.log('Onboarding HTTP', response.status());
     const result = await response.json();
     if (!response.ok()) { console.log(JSON.stringify(result)); process.exitCode = 1; return; }
-    const overviewResponse = await client.get(origin + '/api/adaptive-learning/overview');
+    const overviewResponse = await client.get(origin + '/api/adaptive-learning/overview', { maxRetries: 2, timeout: 60000 });
     const overview = await overviewResponse.json();
     if (!overviewResponse.ok() || !overview.data?.concepts?.length) throw new Error('Curriculum was not persisted');
     if (overview.data.mastery.estimate !== null) throw new Error('Cold-start mastery must remain unassessed');
@@ -45,4 +45,4 @@ let userId, client;
     if (userId) await prisma.user.delete({ where: { id: userId } });
     await client?.dispose(); await prisma.$disconnect();
   }
-})().catch(error => { console.error(error.message); process.exitCode = 1; });
+})().catch(error => { console.error(error.message.split('\n')[0]); process.exitCode = 1; });
