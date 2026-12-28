@@ -75,15 +75,15 @@ async function makePdf() {
     await check('real Gemini visual processing', async () => { for(let i=0;i<3;i++) await processNextVisualPage(docId,userId); const count=await prisma.documentVisualElement.count({where:{documentId:docId}}); if(!count) throw new Error('No visual evidence extracted'); return {visualElements:count}; });
     for (const [question,page,expected] of [['What is the temperature at 30 seconds in the table on page 3?',3,/50/],['Explain the open switch circuit on page 2. What current flows?',2,/(0\s*A|zero|no current)/i]]) await check('grounded answer page '+page,async()=>{
       const answer=await api('/api/chat',{documentId:docId,question,language:'en-IN'});
-      if(!answer.sources.some(s=>s.documentId===docId && s.pageNumber===page) || !expected.test(answer.message.content)) throw new Error('Expected answer or page citation missing');
+      if(!answer.sources.some(s=>s.documentId===docId && s.pageNumber===page) || !expected.test(answer.message.content)) throw new Error('Expected answer or page citation missing: '+JSON.stringify({answer:answer.message.content,sources:answer.sources}));
       return {answer:answer.message.content,citedPages:answer.sources.map(s=>s.pageNumber)};
     });
-    await check('live document curriculum and diagnostic generation', async()=>{
+    if (!process.argv.includes('--pdf-only')) await check('live document curriculum and diagnostic generation', async()=>{
       const subject=await api('/api/adaptive-learning/onboarding',{subject:'Verification Physics',mode:'DOCUMENT',documentIds:[docId],goals:'Understand circuits, Ohm law and temperature measurements',dailyMinutes:30,language:'en-IN'});
       const quiz=await api('/api/adaptive-learning/diagnostic',{subjectId:subject.id});
       return {subjectId:subject.id,quizId:quiz.id};
     });
-    await check('live subject learning without PDF', async()=>{ const subject=await api('/api/adaptive-learning/onboarding',{subject:'Verification Basic Algebra',mode:'SUBJECT',goals:'Understand linear equations and algebra foundations',dailyMinutes:30,language:'en-IN'}); return {subjectId:subject.id}; });
+    if (!process.argv.includes('--pdf-only')) await check('live subject learning without PDF', async()=>{ const subject=await api('/api/adaptive-learning/onboarding',{subject:'Verification Basic Algebra',mode:'SUBJECT',goals:'Understand linear equations and algebra foundations',dailyMinutes:30,language:'en-IN'}); return {subjectId:subject.id}; });
   } catch(error) { report.checks.push({name:'verification flow',passed:false,error:error.message}); console.error('[LIVE_VERIFY]',error.message); }
   finally {
     if(docId && userId) await documentService.deleteDocument(docId,userId).catch(()=>console.error('Test PDF cleanup needs retry'));

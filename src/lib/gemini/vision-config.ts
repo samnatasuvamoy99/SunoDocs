@@ -1,5 +1,5 @@
 /** These defaults accept PDF inputs and structured JSON output. */
-export const DEFAULT_VISION_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"] as const;
+export const DEFAULT_VISION_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash"] as const;
 
 export function getVisionModelChain(): string[] {
   const clean = (value: string) => value.trim().replace(/^["']|["']$/g, "").trim();

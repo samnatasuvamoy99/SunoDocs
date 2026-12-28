@@ -31,7 +31,7 @@ Retrieval performs owner-scoped visual vector search and FTS, merges IDs using R
 
 1. Apply `prisma/migrations/0005_multimodal_rag/migration.sql` with the normal Prisma migration workflow: `npx prisma migrate deploy`. Existing installations that use `prisma db push` can use `npx prisma db push` instead; do not mix the two workflows on one database without reconciling migration history.
 2. Run `npx prisma generate`.
-3. Set server-side `GEMINI_API_KEY` and optionally `GEMINI_VISION_MODEL` (default `gemini-3.5-flash-lite`) and `GEMINI_VISION_FALLBACK_MODELS` (default `gemini-3.8-flash`). Existing `SARVAM_API_KEY`, Cloudinary, and database credentials remain required.
+3. Set server-side `GEMINI_API_KEY` and optionally `GEMINI_VISION_MODEL` (default `gemini-3.1-flash-lite`) and `GEMINI_VISION_FALLBACK_MODELS` (default `gemini-3.5-flash-lite,gemini-2.5-flash`). Existing `SARVAM_API_KEY`, Cloudinary, and database credentials remain required.
 4. Reopen a completed document in the Reader to begin visual processing of older pages. A failed page can be retried through the authenticated visuals endpoint.
 
 ## Current limits
@@ -44,7 +44,7 @@ Retrieval performs owner-scoped visual vector search and FTS, merges IDs using R
 
 ## Model fallback
 
-Visual analysis calls `getVisionModelChain()` in `src/lib/gemini/vision-config.ts`. It tries `GEMINI_VISION_MODEL` first, then the comma-separated `GEMINI_VISION_FALLBACK_MODELS` list. An explicitly empty list disables vision fallback. All configured models must accept PDF input and structured JSON. The defaults are documented by Google: [Gemini 3.8 Flash](https://aistudio.google.com/docs/models/gemini-3.8-flash) and [Gemini 3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite).
+Visual analysis calls `getVisionModelChain()` in `src/lib/gemini/vision-config.ts`. It tries `GEMINI_VISION_MODEL` first, then the comma-separated `GEMINI_VISION_FALLBACK_MODELS` list. An explicitly empty list disables vision fallback. All configured models must accept PDF input and structured JSON. Production verification found overload/timeouts in the previous default pair; the default chain now tries `gemini-3.1-flash-lite`, `gemini-3.5-flash-lite`, then `gemini-2.5-flash`. Explicit environment overrides retain precedence.
 
 HTTP 429, 503, 500, 502, 504 and 404, plus network failures and timeouts, advance to the next model. Authentication and bad-request failures stop. Each vision attempt has a 25-second limit, with a 60-second total budget. The same PDF slice and schema are sent to every attempt, and the successful model is saved as `modelUsed`. If every attempt fails, the existing per-page retry workflow handles the failure and text RAG remains available.
 

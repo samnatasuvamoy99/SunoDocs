@@ -29,9 +29,9 @@ test("vision chain preserves order, removes duplicates and supports explicit sin
 
 test("vision defaults provide a second PDF model independently from research configuration", t => {
   configure(t, { GEMINI_VISION_MODEL: undefined, GEMINI_VISION_FALLBACK_MODELS: undefined, GEMINI_FALLBACK_MODELS: "research-only" });
-  assert.deepEqual(getVisionModelChain(), ["gemini-3.5-flash-lite", "gemini-3.8-flash"]);
-  process.env.GEMINI_VISION_MODEL = "gemini-3.8-flash";
-  assert.deepEqual(getVisionModelChain(), ["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
+  assert.deepEqual(getVisionModelChain(), ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash"]);
+  process.env.GEMINI_VISION_MODEL = "gemini-2.5-flash";
+  assert.deepEqual(getVisionModelChain(), ["gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]);
 });
 
 test("real visual analysis rotates after busy models and preserves PDF input, descriptions and selected model", async t => {
