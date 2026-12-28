@@ -1,10 +1,12 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   AnimatePresence,
   motion,
   useMotionValueEvent,
+  useReducedMotion,
   useScroll,
 } from "framer-motion";
 import {
@@ -26,6 +28,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import styles from "./landing-depth.module.css";
 
 interface ShowcaseSlide {
   id: string;
@@ -481,19 +484,25 @@ const SLIDES: ShowcaseSlide[] = [
 
 export function HeroPreview() {
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const previewRef = React.useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = React.useState(0);
+  const reducedMotion = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: containerRef, offset: ["start 96px", "end end"] });
 
-  const { scrollYProgress } = useScroll({
-    target: containerRef,
-    offset: ["start start", "end end"],
-  });
+  React.useEffect(() => {
+    const preview = previewRef.current;
+    if (!preview) return;
+    // A tall preview can stick above the viewport's top so its controls remain
+    // reachable in short windows, browser zoom, and stacked mobile layouts.
+    const updateHeight = () => preview.style.setProperty("--showcase-height", `${preview.offsetHeight}px`);
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(preview);
+    return () => observer.disconnect();
+  }, []);
 
-  useMotionValueEvent(scrollYProgress, "change", (latest) => {
-    const idx = Math.min(
-      SLIDES.length - 1,
-      Math.max(0, Math.floor(latest * SLIDES.length))
-    );
-    setActiveIndex(idx);
+  useMotionValueEvent(scrollYProgress, "change", progress => {
+    setActiveIndex(Math.min(SLIDES.length - 1, Math.max(0, Math.round(progress * (SLIDES.length - 1)))));
   });
 
   const slide = SLIDES[activeIndex];
@@ -502,16 +511,21 @@ export function HeroPreview() {
   const goTo = (next: number) => {
     const wrapped = (next + SLIDES.length) % SLIDES.length;
     setActiveIndex(wrapped);
+    const container = containerRef.current;
+    if (container) {
+      // Keep manual selection and scroll progress at the same slide, so the
+      // next wheel movement continues from the selected feature.
+      const start = container.getBoundingClientRect().top + window.scrollY - 96;
+      const distance = container.offsetHeight - window.innerHeight + 96;
+      window.scrollTo({ top: start + distance * wrapped / (SLIDES.length - 1), behavior: "instant" });
+    }
   };
 
   return (
-    <div
-      ref={containerRef}
-      className="relative mx-auto mt-12 max-w-5xl lg:mt-16 lg:h-[340vh]"
-    >
-      <div className="lg:sticky lg:top-24">
+    <div ref={containerRef} className={`${styles.scrollShowcase} relative mx-auto mt-10 max-w-5xl`}>
+      <div ref={previewRef} className={styles.showcaseSticky}>
         {/* Deep Indigo Browser Showcase Frame */}
-        <div className="rounded-[28px] bg-gradient-to-br from-[#4656C8] via-[#3A49B5] to-[#283482] p-2.5 sm:p-3.5 shadow-[0_28px_80px_rgba(46,58,150,0.28)]">
+        <div className="rounded-[28px] border border-[#7971bb] bg-gradient-to-br from-[#7971bb] via-[#5b5296] to-[#3b3769] p-2.5 shadow-[0_7px_0_#302c55,0_30px_65px_#51426b26] sm:p-3.5">
           {/* Inner Browser Window */}
           <div className="overflow-hidden rounded-[20px] bg-surface shadow-card">
             {/* Browser Chrome */}
@@ -528,7 +542,7 @@ export function HeroPreview() {
               </div>
 
               <span className="text-[11px] font-medium text-muted">
-                Live Demo
+                Product Preview
               </span>
             </div>
 
@@ -537,10 +551,10 @@ export function HeroPreview() {
               <AnimatePresence mode="wait">
                 <motion.div
                   key={slide.id}
-                  initial={{ opacity: 0, y: 12 }}
+                  initial={{ opacity: 0, y: reducedMotion ? 0 : 12 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -12 }}
-                  transition={{ duration: 0.28, ease: "easeOut" }}
+                  exit={{ opacity: 0, y: reducedMotion ? 0 : -12 }}
+                  transition={{ duration: reducedMotion ? 0 : 0.2, ease: "easeOut" }}
                   className="grid h-full sm:grid-cols-12"
                 >
                   {/* Left Pane */}
@@ -584,17 +598,17 @@ export function HeroPreview() {
                       {slide.renderRight()}
                     </div>
 
-                    <div className="mt-5 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-xs font-semibold text-white shadow-subtle">
+                    <Link href={`/${slide.urlPath.split("/").slice(1).join("/")}`} className="mt-5 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-xs font-semibold text-white shadow-subtle hover:bg-primary-hover">
                       {slide.ctaLabel}
                       <ArrowRight className="h-3.5 w-3.5" />
-                    </div>
+                    </Link>
                   </div>
                 </motion.div>
               </AnimatePresence>
             </div>
           </div>
 
-          {/* Bottom Indigo Navigation Bar (scroll + manual + progress dots) */}
+          {/* Manual controls stay synchronized with the scroll tour. */}
           <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 sm:gap-3 py-1 text-white">
             <button
               type="button"
@@ -623,14 +637,15 @@ export function HeroPreview() {
                     key={s.id}
                     type="button"
                     aria-label={`View ${s.label}`}
+                    aria-pressed={idx === activeIndex}
                     onClick={() => goTo(idx)}
                     className={cn(
-                      "h-1 rounded-full transition-all duration-300 cursor-pointer",
+                      "relative flex h-8 min-w-8 items-center justify-center rounded-lg text-white transition-colors duration-200 cursor-pointer after:h-1 after:rounded-full",
                       idx === activeIndex
-                        ? "w-5 bg-orange"
+                        ? "bg-white/15 after:w-5 after:bg-orange"
                         : idx < activeIndex
-                          ? "w-2 bg-white/75"
-                          : "w-2 bg-white/30 hover:bg-white/50"
+                          ? "after:w-2 after:bg-white/75 hover:bg-white/10"
+                          : "after:w-2 after:bg-white/30 hover:bg-white/10"
                     )}
                   />
                 ))}
@@ -648,8 +663,8 @@ export function HeroPreview() {
           </div>
         </div>
 
-        <p className="mt-3 hidden text-[11px] font-medium text-muted lg:block">
-          Scroll down to walk through all {SLIDES.length} features automatically
+        <p className="mt-5 text-[11px] font-medium text-muted">
+          Scroll to explore all {SLIDES.length} features, or use the arrows. Illustrated product preview.
         </p>
       </div>
     </div>

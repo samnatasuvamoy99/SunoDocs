@@ -18,6 +18,8 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { LearningScene } from "@/components/marketing/learning-scene";
+import styles from "@/components/marketing/landing-depth.module.css";
 import { HeroPreview } from "@/components/marketing/hero-preview";
 import { FaqAccordion, type FaqItem } from "@/components/marketing/faq-accordion";
 
@@ -269,109 +271,43 @@ const FAQ_ITEMS: FaqItem[] = [
 
 export default function LandingPage() {
   return (
-    <div className="bg-surface overflow-x-clip">
-      {/* 1. Hero Section + Scroll-Driven Showcase (#FFFFFF -> #F5F7FB) */}
-      <section className="relative">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[780px] overflow-hidden"
-        >
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                "radial-gradient(48% 64% at 0% 42%, rgba(70, 86, 200, 0.14) 0%, rgba(70, 86, 200, 0.04) 55%, transparent 100%), radial-gradient(46% 62% at 100% 46%, rgba(233, 134, 74, 0.16) 0%, rgba(233, 134, 74, 0.04) 55%, transparent 100%), linear-gradient(180deg, #ffffff 0%, #ffffff 74%, #f5f7fb 100%)",
-            }}
-          />
-
-          {/* Original SunoDocs left accent: open book + dashed arc */}
-          <div className="absolute left-4 top-28 hidden lg:flex flex-col items-start opacity-80 xl:left-12">
-            <div className="ml-16 flex h-11 w-11 -rotate-12 items-center justify-center rounded-2xl border border-primary/15 bg-surface/95 text-primary shadow-card">
-              <BookOpen className="h-5 w-5" />
+    <div className={`${styles.landing} overflow-x-clip`}>
+      <section className={styles.hero}>
+        <div className={styles.heroGrid}>
+          <div>
+            <h1 className={styles.headline}>Go beyond reading.<em>Start understanding.</em></h1>
+            <p className={styles.description}>
+              Turn your PDFs into conversations, clear explanations, and those
+              little “now I get it” moments. Your AI study companion, in English,
+              <span lang="bn"> বাংলা</span>, and <span lang="hi">हिन्दी</span>.
+            </p>
+            <div className={styles.actions}>
+              <Link href="/register" className={styles.primaryButton}>Start learning free <ArrowRight size={16} /></Link>
+              <Link href="#workspace-preview" className={styles.secondaryButton}><Play size={13} /> Take a look inside</Link>
             </div>
-            <svg
-              width="120"
-              height="72"
-              viewBox="0 0 120 72"
-              fill="none"
-              className="-mt-2 text-primary/30"
-            >
-              <path
-                d="M2 68C32 62 46 28 32 22C20 18 16 42 40 44C62 46 72 24 84 8"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeDasharray="4 4"
-                strokeLinecap="round"
-              />
-            </svg>
+            <div className={styles.trust}>
+              <span><ShieldCheck size={12} /> Private by design</span>
+              <span><FileSearch size={12} /> Page-cited answers</span>
+              <span><Globe2 size={12} /> Three languages</span>
+            </div>
           </div>
-
-          {/* Original SunoDocs right accent: audio waveform + dashed arc */}
-          <div className="absolute right-4 top-36 hidden lg:flex flex-col items-end opacity-85 xl:right-12">
-            <div className="mr-14 flex h-11 items-center gap-1 rotate-6 rounded-2xl border border-orange/20 bg-surface/95 px-3 shadow-card">
-              <span className="h-2.5 w-1 rounded-full bg-orange/60" />
-              <span className="h-5 w-1 rounded-full bg-orange" />
-              <span className="h-3.5 w-1 rounded-full bg-orange/75" />
-              <span className="h-6 w-1 rounded-full bg-orange" />
-              <span className="h-3 w-1 rounded-full bg-orange/65" />
-            </div>
-            <svg
-              width="120"
-              height="76"
-              viewBox="0 0 120 76"
-              fill="none"
-              className="-mt-1 text-orange/35"
-            >
-              <path
-                d="M118 70C88 64 74 34 86 24C98 16 102 42 78 44C58 46 46 24 38 6"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeDasharray="4 4"
-                strokeLinecap="round"
-              />
-            </svg>
+          <LearningScene />
+        </div>
+        <div className={styles.heroFooter}>
+          <p>Less overwhelm. <strong>More light-bulb moments.</strong></p>
+          <div className={styles.capabilities}>
+            <span><BookOpen size={15} /> Read &amp; discover</span>
+            <span><Headphones size={15} /> Listen &amp; learn</span>
+            <span><Sparkles size={15} /> Practice &amp; grow</span>
           </div>
         </div>
+      </section>
 
-        <div className="relative mx-auto max-w-6xl px-4 pt-12 pb-16 text-center sm:px-6 sm:pt-24 sm:pb-20 lg:px-8">
-          <h1 className="mx-auto max-w-4xl text-[34px] leading-[1.1] font-extrabold tracking-[-0.035em] text-foreground sm:text-6xl lg:text-[68px] lg:leading-[1.06]">
-            Your documents. Your AI tutor.
-            <span className="mt-1 block font-serif text-[40px] font-normal italic tracking-[-0.015em] leading-[1.08] bg-gradient-to-r from-[#4656C8] via-[#8F65A6] to-[#E9864A] bg-clip-text text-transparent pb-1 sm:text-[64px] lg:text-[74px]">
-              in your own language.
-            </span>
-          </h1>
-
-          <p className="mx-auto mt-6 max-w-xl text-base leading-relaxed text-muted sm:text-[18px]">
-            Upload PDFs, ask page-cited questions, take Written &amp; Audio/Viva
-            mock exams, run live web research, and track 360° progress in
-            English, বাংলা, and हिन्दी.
-          </p>
-
-          <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
-            <Link
-              href="/register"
-              className="inline-flex h-12 items-center justify-center gap-2.5 rounded-xl bg-orange px-7 text-sm font-semibold text-white transition-all shadow-[0_10px_28px_rgba(233,134,74,0.34)] hover:bg-orange-hover hover:shadow-[0_12px_32px_rgba(233,134,74,0.42)] active:scale-[0.98]"
-            >
-              <BookOpen className="h-4 w-4" />
-              Start Learning
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="#how-it-works"
-              className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface px-7 text-sm font-semibold text-foreground shadow-subtle transition-all hover:border-primary/35 hover:bg-background active:scale-[0.98]"
-            >
-              <Play className="h-3.5 w-3.5 fill-current text-foreground" />
-              See how it works
-            </Link>
-          </div>
-
-          <p className="mt-5 text-xs font-medium text-muted">
-            Free to start · Page-cited answers · Private PDF library
-          </p>
-
-          {/* Scroll-driven 6-feature interactive showcase */}
-          <HeroPreview />
-        </div>
+      <section id="workspace-preview" className={`${styles.previewSection} scroll-mt-20 text-center`}>
+        <p className={styles.sectionLabel}>A space for your curious mind</p>
+        <h2 className={styles.previewHeading}>Everything you need.<br /><em>Beautifully connected.</em></h2>
+        <p className={styles.previewDescription}>From your first question to your next big breakthrough. Explore the tools that turn your notes into knowledge.</p>
+        <HeroPreview />
       </section>
 
       {/* 2. Key Features (#F5F7FB) */}
@@ -402,7 +338,7 @@ export default function LandingPage() {
               return (
                 <div
                   key={feature.title}
-                  className="group rounded-2xl border border-border bg-surface p-6 shadow-subtle transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-card"
+                  className={`${styles.depthCard} group rounded-2xl border border-border bg-surface p-6 hover:border-primary/25`}
                 >
                   <div
                     className={`flex h-11 w-11 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 ${feature.tint}`}
@@ -450,7 +386,7 @@ export default function LandingPage() {
               return (
                 <div
                   key={item.title}
-                  className={`flex flex-col justify-between rounded-3xl border border-border bg-background p-7 shadow-subtle transition-all duration-200 hover:-translate-y-0.5 hover:bg-surface hover:shadow-card ${item.border}`}
+                  className={`${styles.depthCard} flex flex-col justify-between rounded-3xl border border-border bg-background p-7 shadow-subtle transition-all duration-200 hover:-translate-y-0.5 hover:bg-surface hover:shadow-card ${item.border}`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
@@ -519,7 +455,7 @@ export default function LandingPage() {
               return (
                 <div
                   key={item.step}
-                  className="relative flex flex-col rounded-2xl border border-border bg-background p-7 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/25 hover:bg-surface hover:shadow-card"
+                  className={`${styles.depthCard} relative flex flex-col rounded-2xl border border-border bg-background p-7 hover:border-primary/25 hover:bg-surface`}
                 >
                   <div className="flex items-center justify-between">
                     <span
@@ -570,7 +506,7 @@ export default function LandingPage() {
             {LANGUAGE_CARDS.map((lang) => (
               <div
                 key={lang.badge}
-                className={`rounded-2xl border border-border bg-surface p-6 shadow-subtle transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card ${lang.borderTint}`}
+                className={`${styles.depthCard} rounded-2xl border border-border bg-surface p-6 shadow-subtle transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card ${lang.borderTint}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-2xl font-extrabold tracking-tight text-foreground">
@@ -735,7 +671,7 @@ export default function LandingPage() {
       {/* 8. Final Editorial CTA Band (#FFFFFF) */}
       <section className="border-t border-border/60 bg-surface py-16 sm:py-20">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-          <div className="relative overflow-hidden rounded-3xl border border-primary/15 px-6 py-12 text-center shadow-card sm:px-12 sm:py-16"
+          <div className={`${styles.finalCta} relative overflow-hidden rounded-3xl border border-primary/15 px-6 py-12 text-center shadow-card sm:px-12 sm:py-16`}
             style={{
               background:
                 "radial-gradient(60% 100% at 0% 50%, rgba(70, 86, 200, 0.14) 0%, transparent 70%), radial-gradient(55% 100% at 100% 50%, rgba(233, 134, 74, 0.16) 0%, transparent 70%), #FFFFFF",
