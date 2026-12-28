@@ -16,6 +16,10 @@ test("Reader summaries use current page while explicit page numbers and whole-do
   assert.deepEqual(studyPageScope('Explain this diagram',5),[5]);
   assert.deepEqual(studyPageScope('Summarize the entire document',5),[]);
   assert.deepEqual(studyPageScope('Explain this chapter',5),[]);
+  assert.deepEqual(studyPageScope('Explain RAG',5),[]);
+  assert.deepEqual(studyPageScope('Explain RAG',5,true),[5]);
+  assert.deepEqual(studyPageScope('Summarize the whole document',5,true),[]);
+  assert.deepEqual(studyPageScope('Explain this chapter',5,true),[]);
 });
 test("irrelevant malformed visual metadata cannot invalidate a grounded text answer",()=>{
   const result=finalizeTextStudyAnswer(JSON.stringify({answer:'RAG uses retrieved passages.',citedChunkIds:['CHUNK:page5-rag'],visualObservations:'invalid',circuitConclusions:null}),chunks,'en-IN');

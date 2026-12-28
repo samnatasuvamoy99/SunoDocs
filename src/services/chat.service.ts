@@ -104,18 +104,25 @@ export const chatService = {
     const textOnly = prefersTextAnswer(params.question);
     const scopedPages = studyPageScope(params.question, params.currentPage);
     const queryEmbedding = textOnly && scopedPages.length ? Promise.resolve(null) : createQueryEmbedding(params.question);
+    const loadPageChunks = (pages: number[]) => prisma.documentChunk.findMany({
+      where: { documentId: { in: requestedDocIds }, pageNumber: { in: pages }, document: { userId: params.userId, status: "COMPLETED" } },
+      orderBy: [{ pageNumber: "asc" }, { chunkIndex: "asc" }], take: 16,
+      select: { id: true, documentId: true, pageNumber: true, chunkIndex: true, content: true, tokenCount: true },
+    });
     const [conversation, history, { chunks: retrievedChunks, retrievalMode }, visuals] = await Promise.all([
       conversationTask,
       params.conversationId ? chatRepository.getRecentMessages(params.conversationId, 6) : Promise.resolve([]),
-      textOnly && scopedPages.length ? prisma.documentChunk.findMany({
-        where: { documentId: { in: requestedDocIds }, pageNumber: { in: scopedPages }, document: { userId: params.userId, status: "COMPLETED" } },
-        orderBy: [{ pageNumber: "asc" }, { chunkIndex: "asc" }], take: 16,
-        select: { id: true, documentId: true, pageNumber: true, chunkIndex: true, content: true, tokenCount: true },
-      }).then(chunks => ({ chunks, retrievalMode: "fts" as const })) : retrieveRelevantChunks({
+      textOnly && scopedPages.length ? loadPageChunks(scopedPages).then(chunks => ({ chunks, retrievalMode: "fts" as const })) : retrieveRelevantChunks({
         userId: params.userId,
         documentIds: requestedDocIds,
         query: params.question,
         queryEmbedding,
+      }).then(async result => {
+        // Keep topic search across the document first. If it finds nothing while
+        // embeddings are pending, use the owned open page as bounded evidence.
+        const fallbackPages = studyPageScope(params.question, params.currentPage, true);
+        if (!textOnly || result.chunks.length || !fallbackPages.length) return result;
+        return { chunks: await loadPageChunks(fallbackPages), retrievalMode: "fts" as const };
       }), !textOnly && ownedDocs.some(doc => doc._count.visualElements > 0) ? retrieveVisualEvidence({
       userId: params.userId,
       documentIds: requestedDocIds,

@@ -7,12 +7,12 @@ import type { LanguageCode } from "@/types";
 export function prefersTextAnswer(question: string) {
   return !isVisualQuestion(question) && !/\b(table|circuit|switch|battery|resistor|voltage|equation|formula|current(?!\s+(?:page|chapter)))\b|সার্কিট|সমীকরণ|তালিকা|परिपथ|समीकरण|तालिका/i.test(question);
 }
-export function studyPageScope(question: string, currentPage?: number) {
+export function studyPageScope(question: string, currentPage?: number, includeReaderFallback = false) {
   const explicit = explicitPageNumbers(question).slice(0, 5);
   if (explicit.length) return explicit;
   if (/\b(?:entire|whole|full|all)\b.{0,30}\b(?:document|pdf|book|pages)\b|\bchapter\b/i.test(question)) return [];
   const pageRequest = /\b(important\s+points|key\s+(points|takeaways)|main\s+(points|ideas)|summar(y|ize|ise)|overview|revision\s+notes|this\s+page|current\s+page)\b|গুরুত্বপূর্ণ|সারাংশ|महत्वपूर्ण|सारांश/i.test(question);
-  return (pageRequest || !prefersTextAnswer(question)) && Number.isInteger(currentPage) && currentPage! > 0 ? [currentPage!] : [];
+  return (pageRequest || includeReaderFallback || !prefersTextAnswer(question)) && Number.isInteger(currentPage) && currentPage! > 0 ? [currentPage!] : [];
 }
 const textResponse = z.object({ answer: z.string().trim().min(1).max(20000), citedChunkIds: z.array(z.string()).default([]) });
 export function finalizeTextStudyAnswer(raw: string, chunks: TextEvidence[], language: LanguageCode) {

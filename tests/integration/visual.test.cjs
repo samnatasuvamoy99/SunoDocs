@@ -124,11 +124,14 @@ test('Reader important-points requests use page text despite legacy visuals or m
   try {
     const p = await prisma.documentPage.create({ data: { documentId: fixture.id, pageNumber: 5, content: 'RAG retrieves document passages. Transformers use attention.', visualStatus: 'FAILED' } });
     const c = await prisma.documentChunk.create({ data: { documentId: fixture.id, pageId: p.id, pageNumber: 5, chunkIndex: 0, content: p.content } });
+    const unrelated = await prisma.documentPage.create({ data: { documentId: fixture.id, pageNumber: 1, content: 'Unrelated introduction.' } });
+    await prisma.documentChunk.create({ data: { documentId: fixture.id, pageId: unrelated.id, pageNumber: 1, chunkIndex: 1, content: unrelated.content } });
     await prisma.documentVisualElement.create({ data: { documentId: fixture.id, pageId: p.id, pageNumber: 5, ordinal: 0, type: 'DIAGRAM', boundingBox: { x: 0, y: 0, width: 500, height: 500 }, description: 'RAG pipeline illustration', modelUsed: 'legacy', processingMetadata: {} } });
     t.mock.method(global, 'fetch', async () => { throw new Error('Text summaries must not call vision or embeddings when page context exists'); });
     let malformed = false;
     t.mock.method(studyChat, 'createStudyChatCompletion', async request => {
       assert.match(request.messages.at(-1).content, /Page 5/);
+      assert.doesNotMatch(request.messages.at(-1).content, /Unrelated introduction/);
       return { content: malformed ? '{"answer":' : JSON.stringify({ answer: 'RAG retrieves passages; transformers use attention.', citedChunkIds: [c.id], circuitConclusions: 'invalid' }), model: 'mock' };
     });
     for (const bad of [false, true]) {
@@ -139,5 +142,9 @@ test('Reader important-points requests use page text despite legacy visuals or m
       assert.ok(answer.sources.length > 0);
       assert.ok(answer.sources.every(source => source.documentId === fixture.id && source.pageNumber === 5));
     }
+    const topicAnswer = await chatService.askDocument({ userId: owner.id, documentId: fixture.id, question: 'Explain RAG', currentPage: 5, language: 'en-IN' });
+    assert.match(topicAnswer.message.content, /RAG/);
+    assert.ok(topicAnswer.sources.length > 0);
+    assert.ok(topicAnswer.sources.every(source => source.pageNumber === 5 && source.documentId === fixture.id));
   } finally { await prisma.document.delete({ where: { id: fixture.id } }); }
 });

@@ -19,7 +19,7 @@ let userId, client;
     for(const question of ['Give me important points','Explain RAG']) {
       const response=await client.post(origin+'/api/chat',{headers:{origin},timeout:180000,data:{documentId:doc.id,currentPage:5,question,language:'en-IN'}});
       const result=await response.json(); assert.equal(response.status(),200,JSON.stringify(result.error));
-      assert.match(result.data.message.content,/RAG|retriev/i);
+      assert.match(result.data.message.content,/RAG|retriev/i,`Expected a grounded RAG answer: ${JSON.stringify(result.data.message.content)}`);
       assert.doesNotMatch(result.data.message.content,/not enough verified visual evidence/i);
       assert.ok(result.data.sources.length>0);
       assert.ok(result.data.sources.every(source=>source.documentId===doc.id && source.pageNumber===5));
