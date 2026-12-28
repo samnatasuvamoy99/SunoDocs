@@ -30,6 +30,7 @@ export interface ResearchLLMProvider {
     temperature?: number;
     maxTokens?: number;
     jsonMode?: boolean;
+    timeoutMs?: number;
   }): Promise<{ content: string; model: string; provider: string; usage?: { promptTokens: number; completionTokens: number; totalTokens: number } }>;
 }
 
@@ -260,6 +261,7 @@ export class SarvamResearchProvider implements ResearchLLMProvider {
     temperature?: number;
     maxTokens?: number;
     jsonMode?: boolean;
+    timeoutMs?: number;
   }) {
     const res = await createSarvamChatCompletion({
       messages: params.messages,
@@ -267,8 +269,8 @@ export class SarvamResearchProvider implements ResearchLLMProvider {
       maxTokens: params.maxTokens ?? 4096,
       reasoningEffort: "none",
       responseFormat: params.jsonMode ? { type: "json_object" } : undefined,
-    });
-      return { content: res.content, model: res.model, provider: this.name, usage: res.usage };
+    }, params.timeoutMs === undefined ? {} : { timeoutMs: params.timeoutMs, maxAttempts: 1, retries: 0 });
+    return { content: res.content, model: res.model, provider: this.name, usage: res.usage };
   }
 }
 
@@ -280,6 +282,7 @@ export class GeminiResearchProvider implements ResearchLLMProvider {
     temperature?: number;
     maxTokens?: number;
     jsonMode?: boolean;
+    timeoutMs?: number;
   }) {
     const systemText = params.messages
       .filter((m) => m.role === "system")
@@ -296,7 +299,8 @@ export class GeminiResearchProvider implements ResearchLLMProvider {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
         usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
     }>({
-      timeoutMs: 40_000,
+      timeoutMs: Math.min(40_000, params.timeoutMs ?? 40_000),
+      totalTimeoutMs: params.timeoutMs,
       body: {
         ...(systemText ? { system_instruction: { parts: [{ text: systemText }] } } : {}),
         contents,
@@ -417,9 +421,12 @@ export async function synthesizeWithFallback(params: {
   temperature?: number;
   maxTokens?: number;
   jsonMode?: boolean;
+  timeoutMs?: number;
+  validate?: (content: string) => void;
 }) {
   const sarvamReady = isSarvamConfigured();
   const geminiReady = isGeminiConfigured();
+  const deadline = params.timeoutMs === undefined ? Infinity : Date.now() + params.timeoutMs;
 
   if (!sarvamReady && !geminiReady) {
     throw new AppError(
@@ -431,7 +438,10 @@ export async function synthesizeWithFallback(params: {
 
   if (sarvamReady) {
     try {
-      return await new SarvamResearchProvider().synthesize(params);
+      const result = await new SarvamResearchProvider().synthesize({ ...params,
+        timeoutMs: params.timeoutMs === undefined ? undefined : Math.max(1, Math.floor(params.timeoutMs * (geminiReady ? 0.65 : 1))) });
+      params.validate?.(result.content);
+      return result;
     } catch (sarvamErr) {
       if (!geminiReady) throw sarvamErr;
       console.warn(
@@ -441,7 +451,11 @@ export async function synthesizeWithFallback(params: {
     }
   }
 
-  return new GeminiResearchProvider().synthesize(params);
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new AppError("AI_PROVIDER_TIMEOUT", "AI services took too long. Please retry shortly.", 503);
+  const result = await new GeminiResearchProvider().synthesize({ ...params, timeoutMs: Number.isFinite(remaining) ? remaining : undefined });
+  params.validate?.(result.content);
+  return result;
 }
 
 /**

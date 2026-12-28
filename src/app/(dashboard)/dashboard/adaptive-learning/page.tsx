@@ -28,8 +28,9 @@ interface Overview { subjectId?: string; profile: { mode: string; goals: string;
 
 async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, { method, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
-  const json = await response.json();
-  if (!response.ok || !json.success) throw new Error(json.error?.message ?? "Could not complete this action.");
+  const json = await response.json().catch(() => null);
+  if (!response.ok || !json?.success) throw new Error(json?.error?.message ??
+    (response.status >= 500 ? "The learning service is temporarily unavailable. Your progress is preserved. Please retry shortly." : "Could not complete this action."));
   return json.data;
 }
 
@@ -125,6 +126,7 @@ export default function AdaptiveLearningPage() {
         </fieldset>}
         <p className="text-xs text-muted">Your selected level chooses initial materials, not mastery. You may skip the diagnostic and start learning. Existing progress is preserved when the same subject gains PDF sources. Generated lessons use your selected app language ({language}).</p>
         <Button type="submit" isLoading={onboard.isPending} disabled={busy || activities.length === 0 || (mode === "DOCUMENT" && !documents.length)}>{copy.create}</Button>
+        {onboard.isError && <p role="alert" className="text-sm text-error-foreground">{onboard.error.message}</p>}
       </form>
     </section>}
     {data && data.concepts.length > 0 && <>

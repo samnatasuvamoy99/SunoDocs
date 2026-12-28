@@ -72,6 +72,8 @@ Subject mode searches with the existing provider fallback. Only HTTPS results fr
 
 The curriculum contains validated modules, canonical concepts, English/Bengali/Hindi aliases, prerequisites, related links, objectives, assessment objectives, estimated durations and source references. The interface and generated lessons support English, Bengali and Hindi.
 
+Onboarding requests a compact initial curriculum (3–8 concepts) to avoid truncated output. Invalid JSON, graph structure, or source references trigger at most one regeneration with validation feedback; malformed primary-provider output can also fall back to Gemini. Curriculum provider calls use an overall deadline instead of unrestricted provider retries. Document context is bounded as complete JSON objects, interleaved across selected PDFs, and no curriculum is saved until it passes validation. Exhausted failures preserve existing learning progress and return a retryable error message.
+
 ## Mastery and evidence policy
 
 Before assessment, concept mastery is `Not Assessed`; weak topics are `Not Identified`; confidence is `Insufficient Evidence`. Self-reported starting level only chooses initial difficulty. No percentage is inferred from reading, chat, summaries, study-task completion or flashcard familiarity.
